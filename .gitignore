@@ -1,0 +1,21 @@
+# Android Studio / Gradle
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.ap_
+*.dex
+*.class
+
+# Firebase - contains project keys, keep out of public repos
+/app/google-services.json
+
+# Keystores - NEVER commit signing keys
+*.jks
+*.keystore
