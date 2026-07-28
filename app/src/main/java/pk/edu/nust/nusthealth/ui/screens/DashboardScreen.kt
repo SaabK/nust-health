@@ -113,7 +113,7 @@ fun DashboardScreen(
                             )
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "${viewModel.todaySteps}",
+                                    text = pk.edu.nust.nusthealth.util.NumberFormatter.formatWithCommas(viewModel.todaySteps ?: 0),
                                     style = MaterialTheme.typography.displayLarge,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -129,7 +129,7 @@ fun DashboardScreen(
 
                         Text(
                             text = if (viewModel.stepsRemaining() > 0) {
-                                "${viewModel.stepsRemaining()} steps to go"
+                                "${pk.edu.nust.nusthealth.util.NumberFormatter.formatWithCommas(viewModel.stepsRemaining())} steps to go"
                             } else {
                                 "Goal complete for today!"
                             },

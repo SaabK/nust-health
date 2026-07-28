@@ -5,11 +5,14 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.tasks.await
+import pk.edu.nust.nusthealth.data.health.HealthConnectRepository
+import pk.edu.nust.nusthealth.model.HistoryEntry
 import pk.edu.nust.nusthealth.model.LeaderboardEntry
+import pk.edu.nust.nusthealth.util.CalorieCalculator
+import pk.edu.nust.nusthealth.util.DistanceCalculator
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
-import pk.edu.nust.nusthealth.model.HistoryEntry
 
 class StepsRepository {
 
@@ -39,6 +42,41 @@ class StepsRepository {
             .await()
     }
 
+    /**
+     * Re-fetches and re-uploads the last [days] days of step data from
+     * Health Connect, overwriting whatever's currently in Firestore for
+     * those dates. Called on every app launch so past days' numbers stay
+     * accurate even if the app wasn't opened on those exact days.
+     */
+    suspend fun backfillRecentDays(
+        healthConnectRepository: HealthConnectRepository,
+        days: Int = 7
+    ) {
+        val user = auth.currentUser ?: return
+        val today = LocalDate.now()
+        val profile = userRepository.getUserProfile()
+
+        for (i in 1 until days) {
+            val date = today.minusDays(i.toLong())
+            val steps = healthConnectRepository.readStepsForDate(date)
+            val docId = "${user.uid}_$date"
+
+            val data = hashMapOf(
+                "uid" to user.uid,
+                "displayName" to (profile?.displayName ?: "Unknown"),
+                "department" to (profile?.department ?: ""),
+                "date" to date.toString(),
+                "steps" to steps,
+                "updatedAt" to Timestamp.now()
+            )
+
+            firestore.collection("daily_steps")
+                .document(docId)
+                .set(data)
+                .await()
+        }
+    }
+
     suspend fun getTodayLeaderboard(): List<LeaderboardEntry> {
         val today = LocalDate.now().toString()
         val snapshot = firestore.collection("daily_steps")
@@ -56,14 +94,9 @@ class StepsRepository {
             .takeWhile { !it.isAfter(today) }
             .map { it.toString() }
             .toList()
-
         return fetchAndSummarizeByDates(dates)
     }
 
-    /**
-     * This month's leaderboard: 1st of the current month through today,
-     * summed per student. Same pattern as weekly, just a wider date range.
-     */
     suspend fun getMonthlyLeaderboard(): List<LeaderboardEntry> {
         val today = LocalDate.now()
         val firstOfMonth = today.withDayOfMonth(1)
@@ -72,8 +105,6 @@ class StepsRepository {
             .map { it.toString() }
             .toList()
 
-        // whereIn supports a max of 30 values -- a month can have up to 31 days,
-        // so if today is the 31st, split into two batches and merge results.
         return if (dates.size <= 30) {
             fetchAndSummarizeByDates(dates)
         } else {
@@ -83,11 +114,12 @@ class StepsRepository {
         }
     }
 
-    /**
-     * Fetches the CURRENT user's own daily step history for the last [days]
-     * days (including today), sorted oldest-to-newest -- convenient for
-     * displaying as a list or, later, a chart's x-axis order.
-     */
+    suspend fun getAllTimeLeaderboard(): List<LeaderboardEntry> {
+        val snapshot = firestore.collection("daily_steps").get().await()
+        val entries = snapshot.documents.mapNotNull { it.toObject(LeaderboardEntry::class.java) }
+        return summarize(entries)
+    }
+
     suspend fun getMyHistory(days: Int): List<HistoryEntry> {
         val user = auth.currentUser ?: return emptyList()
         val today = LocalDate.now()
@@ -98,46 +130,95 @@ class StepsRepository {
             .map { it.toString() }
             .toList()
 
-        // whereIn caps at 30 -- fine for daily(7)/weekly/monthly(≤31, handled
-        // the same way we already split Monthly leaderboard if ever needed.
+        val profile = userRepository.getUserProfile()
+        val heightCm = profile?.heightCm ?: 170
+        val weightKg = profile?.weightKg ?: 65
+
         val snapshot = firestore.collection("daily_steps")
             .whereEqualTo("uid", user.uid)
             .whereIn("date", dates)
             .get()
             .await()
 
-        val byDate = snapshot.documents
+        val stepsByDate = snapshot.documents
             .mapNotNull { doc ->
                 val date = doc.getString("date") ?: return@mapNotNull null
                 val steps = doc.getLong("steps") ?: 0
-                HistoryEntry(date, steps)
+                date to steps
             }
-            .associateBy { it.date }
+            .toMap()
 
-        // Fill in missing days as 0 steps, so the list/chart always shows
-        // a complete, evenly-spaced range rather than gaps for days with
-        // no recorded data.
         return dates.map { date ->
-            byDate[date] ?: HistoryEntry(date, 0)
+            val steps = stepsByDate[date] ?: 0
+            HistoryEntry(
+                date = date,
+                steps = steps,
+                distanceKm = DistanceCalculator.calculateDistanceKm(steps, heightCm),
+                calories = CalorieCalculator.calculateCalories(steps, weightKg)
+            )
         }
     }
 
     /**
-     * All-time leaderboard: every daily_steps document ever created,
-     * summed per student, no date filter at all.
+     * Returns the CURRENT user's total lifetime steps -- every daily_steps
+     * document ever created for their uid, summed. Powers badges/level.
      *
-     * NOTE: this reads the entire collection every time it's called.
-     * Fine at current scale (one university, one semester so far) -- would
-     * need a maintained running-total field instead if this app grows to
-     * years of history / many thousands of students.
+     * Same scalability caveat as getAllTimeLeaderboard(): reads the full
+     * history every call. Fine at current scale; would need a maintained
+     * running total field if this grows to years of data per student.
      */
-    suspend fun getAllTimeLeaderboard(): List<LeaderboardEntry> {
+    suspend fun getMyLifetimeSteps(): Long {
+        val user = auth.currentUser ?: return 0L
         val snapshot = firestore.collection("daily_steps")
+            .whereEqualTo("uid", user.uid)
             .get()
             .await()
+        return snapshot.documents.sumOf { it.getLong("steps") ?: 0L }
+    }
 
-        val entries = snapshot.documents.mapNotNull { it.toObject(LeaderboardEntry::class.java) }
-        return summarize(entries)
+    /**
+     * Returns the current user's rank on today's leaderboard (1-based),
+     * or null if they have no entry today yet.
+     */
+    suspend fun getMyTodayRank(): Int? {
+        val user = auth.currentUser ?: return null
+        val leaderboard = getTodayLeaderboard()
+        val index = leaderboard.indexOfFirst { it.uid == user.uid }
+        return if (index == -1) null else index + 1
+    }
+
+    /**
+     * Same as the period-based leaderboards, but filtered to a single
+     * department. Filtering happens client-side on the already-fetched
+     * list rather than adding a Firestore whereEqualTo("department", ...)
+     * clause -- avoids yet another composite index requirement, and at
+     * current scale (one leaderboard's worth of documents) this is cheap.
+     */
+    suspend fun getTodayLeaderboardByDepartment(department: String): List<LeaderboardEntry> {
+        return getTodayLeaderboard().filter { it.department == department }
+    }
+
+    suspend fun getWeeklyLeaderboardByDepartment(department: String): List<LeaderboardEntry> {
+        return getWeeklyLeaderboard().filter { it.department == department }
+    }
+
+    suspend fun getMonthlyLeaderboardByDepartment(department: String): List<LeaderboardEntry> {
+        return getMonthlyLeaderboard().filter { it.department == department }
+    }
+
+    suspend fun getAllTimeLeaderboardByDepartment(department: String): List<LeaderboardEntry> {
+        return getAllTimeLeaderboard().filter { it.department == department }
+    }
+
+    /**
+     * Returns the current user's step history as (date, steps) pairs for
+     * streak calculation, covering the last [days] days including today,
+     * oldest to newest, with missing days filled as 0 -- matches the
+     * contiguous-range assumption StreakCalculator needs.
+     */
+    suspend fun getMyStepsForStreak(days: Int = 30): List<Pair<String, Long>> {
+        val history = getMyHistory(days)
+        return history.map { it.date to it.steps }
     }
 
     private suspend fun fetchRawEntriesByDates(dates: List<String>): List<LeaderboardEntry> {

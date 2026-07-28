@@ -53,4 +53,8 @@ class HistoryViewModel : ViewModel() {
             }
         }
     }
+
+    fun totalSteps(): Long = entries.sumOf { it.steps }
+    fun totalDistanceKm(): Double = entries.sumOf { it.distanceKm }
+    fun totalCalories(): Double = entries.sumOf { it.calories }
 }

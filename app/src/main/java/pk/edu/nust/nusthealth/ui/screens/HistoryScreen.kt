@@ -10,8 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import pk.edu.nust.nusthealth.util.DateFormatter
 import pk.edu.nust.nusthealth.viewmodel.HistoryRange
 import pk.edu.nust.nusthealth.viewmodel.HistoryViewModel
+import pk.edu.nust.nusthealth.ui.components.StepsLineChart
 
 @Composable
 fun HistoryScreen(
@@ -50,21 +52,52 @@ fun HistoryScreen(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
                     ) {
-                        items(viewModel.entries.reversed()) { entry -> // newest first for a list
-                            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                        item {
+                            StepsLineChart(
+                                entries = viewModel.entries,
+                                modifier = Modifier.padding(bottom = 16.dp)
+                            )
+                        }
+                        // Summary card -- totals for the whole selected range.
+                        item {
+                            Card(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                                Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
-                                        text = pk.edu.nust.nusthealth.util.DateFormatter.formatWithOrdinal(entry.date),
-                                        style = MaterialTheme.typography.bodyLarge
+                                        "Total (${viewModel.selectedRange.label})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text("${pk.edu.nust.nusthealth.util.NumberFormatter.formatWithCommas(viewModel.totalSteps())} steps")
+                                    Text(String.format("%.2f km", viewModel.totalDistanceKm()))
+                                    Text(String.format("%.0f kcal", viewModel.totalCalories()))
+                                }
+                            }
+                        }
+
+                        items(viewModel.entries.reversed()) { entry ->
+                            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
-                                        "${entry.steps} steps",
+                                        DateFormatter.formatWithOrdinal(entry.date),
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.Bold
                                     )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                        Text(
+                                            "${pk.edu.nust.nusthealth.util.NumberFormatter.formatWithCommas(entry.steps)} steps",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            String.format("%.2f km", entry.distanceKm),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            String.format("%.0f kcal", entry.calories),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
                                 }
                             }
                         }

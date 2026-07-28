@@ -16,6 +16,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.material.icons.filled.History
+import pk.edu.nust.nusthealth.ui.screens.AchievementsScreen
+import pk.edu.nust.nusthealth.ui.screens.FriendsScreen
 
 /**
  * Each tab is a sealed route -- using a sealed class instead of raw strings
@@ -93,7 +95,15 @@ fun MainScreen(
             composable(Tab.Dashboard.route) { DashboardScreen() }
             composable(Tab.History.route) { HistoryScreen() }
             composable(Tab.Leaderboard.route) { LeaderboardScreen() }
-            composable(Tab.Profile.route) { ProfileScreen(onSignedOut = onSignedOut) }
+            composable(Tab.Profile.route) {
+                ProfileScreen(
+                    onSignedOut = onSignedOut,
+                    onViewAchievements = { navController.navigate("achievements") },
+                    onViewFriends = { navController.navigate("friends") }
+                )
+            }
+            composable("achievements") { AchievementsScreen() }
+            composable("friends") { FriendsScreen() }
         }
     }
 }

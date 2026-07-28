@@ -16,6 +16,9 @@ enum class LeaderboardPeriod(val label: String) {
     ALL_TIME("All-Time")
 }
 
+/** "All Departments" represents no filter -- the original global leaderboard. */
+const val ALL_DEPARTMENTS = "All Departments"
+
 class LeaderboardViewModel : ViewModel() {
 
     private val stepsRepository = StepsRepository()
@@ -32,6 +35,9 @@ class LeaderboardViewModel : ViewModel() {
     var selectedPeriod by mutableStateOf(LeaderboardPeriod.TODAY)
         private set
 
+    var selectedDepartment by mutableStateOf(ALL_DEPARTMENTS)
+        private set
+
     init {
         loadLeaderboard()
     }
@@ -42,16 +48,31 @@ class LeaderboardViewModel : ViewModel() {
         loadLeaderboard()
     }
 
+    fun onDepartmentSelected(department: String) {
+        if (department == selectedDepartment) return
+        selectedDepartment = department
+        loadLeaderboard()
+    }
+
     fun loadLeaderboard() {
         isLoading = true
         errorMessage = null
         viewModelScope.launch {
             try {
-                entries = when (selectedPeriod) {
-                    LeaderboardPeriod.TODAY -> stepsRepository.getTodayLeaderboard()
-                    LeaderboardPeriod.WEEK -> stepsRepository.getWeeklyLeaderboard()
-                    LeaderboardPeriod.MONTH -> stepsRepository.getMonthlyLeaderboard()
-                    LeaderboardPeriod.ALL_TIME -> stepsRepository.getAllTimeLeaderboard()
+                entries = if (selectedDepartment == ALL_DEPARTMENTS) {
+                    when (selectedPeriod) {
+                        LeaderboardPeriod.TODAY -> stepsRepository.getTodayLeaderboard()
+                        LeaderboardPeriod.WEEK -> stepsRepository.getWeeklyLeaderboard()
+                        LeaderboardPeriod.MONTH -> stepsRepository.getMonthlyLeaderboard()
+                        LeaderboardPeriod.ALL_TIME -> stepsRepository.getAllTimeLeaderboard()
+                    }
+                } else {
+                    when (selectedPeriod) {
+                        LeaderboardPeriod.TODAY -> stepsRepository.getTodayLeaderboardByDepartment(selectedDepartment)
+                        LeaderboardPeriod.WEEK -> stepsRepository.getWeeklyLeaderboardByDepartment(selectedDepartment)
+                        LeaderboardPeriod.MONTH -> stepsRepository.getMonthlyLeaderboardByDepartment(selectedDepartment)
+                        LeaderboardPeriod.ALL_TIME -> stepsRepository.getAllTimeLeaderboardByDepartment(selectedDepartment)
+                    }
                 }
             } catch (exception: Exception) {
                 errorMessage = "Couldn't load the leaderboard. Pull down to try again."

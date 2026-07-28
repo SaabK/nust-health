@@ -29,29 +29,21 @@ class HealthConnectRepository(private val context: Context) {
         return granted.containsAll(PERMISSIONS)
     }
 
-    /**
-     * Reads today's total step count, aggregated across ALL sources
-     * (phone sensor, connected watches, Samsung Health, etc.) --
-     * we don't care which device recorded them, just the total.
-     *
-     * Returns 0 if no steps recorded yet today (not an error case --
-     * perfectly normal early in the day).
-     */
     suspend fun readTodaySteps(): Long {
-        // "Today" = midnight (device's local timezone) until right now.
+        return readStepsForDate(LocalDate.now())
+    }
+
+    suspend fun readStepsForDate(date: LocalDate): Long {
         val zoneId = ZoneId.systemDefault()
-        val startOfDay = LocalDate.now(zoneId).atStartOfDay(zoneId).toInstant()
-        val now = java.time.Instant.now()
+        val startOfDay = date.atStartOfDay(zoneId).toInstant()
+        val endOfDay = date.plusDays(1).atStartOfDay(zoneId).toInstant()
 
         val request = AggregateRequest(
             metrics = setOf(StepsRecord.COUNT_TOTAL),
-            timeRangeFilter = TimeRangeFilter.between(startOfDay, now)
+            timeRangeFilter = TimeRangeFilter.between(startOfDay, endOfDay)
         )
 
         val result: AggregationResult = getClient().aggregate(request)
-
-        // If no step records exist for today, this metric simply won't be
-        // present in the result -- default to 0 rather than crashing.
         return result[StepsRecord.COUNT_TOTAL] ?: 0L
     }
 }

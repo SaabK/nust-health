@@ -27,9 +27,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     var dailyGoal by mutableStateOf(10000)
         private set
 
-    // True only once the goal is first reached THIS SESSION -- drives the
-    // one-time celebration animation rather than replaying it on every
-    // recomposition/refresh once the goal is already met.
     var justReachedGoal by mutableStateOf(false)
         private set
 
@@ -60,26 +57,23 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             stepsRepository.uploadTodaySteps(steps)
+            stepsRepository.backfillRecentDays(healthConnectRepository)
         } catch (exception: Exception) {
             errorMessage = "Couldn't load your steps. Pull down to try again."
         }
     }
 
-    /** Called by the UI once the celebration animation has finished playing. */
     fun onCelebrationShown() {
         justReachedGoal = false
     }
 
-    /** Progress as a 0f-1f fraction, clamped so the ring never overflows past full. */
     fun progressFraction(): Float {
         val steps = todaySteps ?: return 0f
         if (dailyGoal <= 0) return 0f
         return (steps.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
     }
 
-    fun percentageComplete(): Int {
-        return (progressFraction() * 100).toInt()
-    }
+    fun percentageComplete(): Int = (progressFraction() * 100).toInt()
 
     fun stepsRemaining(): Long {
         val steps = todaySteps ?: return dailyGoal.toLong()

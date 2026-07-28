@@ -6,24 +6,29 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import pk.edu.nust.nusthealth.util.NumberFormatter
+import pk.edu.nust.nusthealth.viewmodel.ALL_DEPARTMENTS
 import pk.edu.nust.nusthealth.viewmodel.LeaderboardPeriod
 import pk.edu.nust.nusthealth.viewmodel.LeaderboardViewModel
+import pk.edu.nust.nusthealth.viewmodel.NUST_DEPARTMENTS
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LeaderboardScreen(
     viewModel: LeaderboardViewModel = viewModel()
 ) {
+    var departmentMenuExpanded by remember { mutableStateOf(false) }
+    val departmentOptions = listOf(ALL_DEPARTMENTS) + NUST_DEPARTMENTS
+
     Column(modifier = Modifier.fillMaxSize()) {
 
-        // Scrollable chip row -- scales cleanly to 4+ periods, unlike a
-        // fixed segmented button row which gets cramped past 2-3 options.
+        // Today/Week/Month/All-Time chips.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -37,6 +42,36 @@ fun LeaderboardScreen(
                     onClick = { viewModel.onPeriodSelected(period) },
                     label = { Text(period.label) }
                 )
+            }
+        }
+
+        // Department filter dropdown.
+        ExposedDropdownMenuBox(
+            expanded = departmentMenuExpanded,
+            onExpandedChange = { departmentMenuExpanded = it },
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)
+        ) {
+            OutlinedTextField(
+                value = viewModel.selectedDepartment,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Department") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = departmentMenuExpanded) },
+                modifier = Modifier.fillMaxWidth().menuAnchor()
+            )
+            ExposedDropdownMenu(
+                expanded = departmentMenuExpanded,
+                onDismissRequest = { departmentMenuExpanded = false }
+            ) {
+                departmentOptions.forEach { dept ->
+                    DropdownMenuItem(
+                        text = { Text(dept) },
+                        onClick = {
+                            viewModel.onDepartmentSelected(dept)
+                            departmentMenuExpanded = false
+                        }
+                    )
+                }
             }
         }
 
@@ -94,7 +129,7 @@ fun LeaderboardScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        text = "${entry.steps}",
+                                        text = NumberFormatter.formatWithCommas(entry.steps),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )

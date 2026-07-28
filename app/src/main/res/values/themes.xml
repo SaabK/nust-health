@@ -5,6 +5,6 @@
     <style name="Theme.NUSTHealth.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_background</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
-        <item name="postSplashScreenTheme">@style/Theme.NustHealth</item>
+        <item name="postSplashScreenTheme">@style/Theme.NUSTHealth</item>
     </style>
 </resources>
