@@ -1,29 +1,40 @@
 package pk.edu.nust.nusthealth.viewmodel
 
+import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import pk.edu.nust.nusthealth.data.remote.LeagueRepository
 import pk.edu.nust.nusthealth.data.remote.StepsRepository
-import pk.edu.nust.nusthealth.model.Badge
-import pk.edu.nust.nusthealth.model.milestoneBadges
-import pk.edu.nust.nusthealth.model.streakBadges
+import pk.edu.nust.nusthealth.data.remote.UserRepository
+import pk.edu.nust.nusthealth.model.FunStatistic
+import pk.edu.nust.nusthealth.model.WeeklyPlacement
+import pk.edu.nust.nusthealth.model.generateFunStatistics
+import pk.edu.nust.nusthealth.util.AchievementCalculator
+import pk.edu.nust.nusthealth.util.DistanceCalculator
+import pk.edu.nust.nusthealth.util.LeagueProgress
 import pk.edu.nust.nusthealth.util.LevelCalculator
-import pk.edu.nust.nusthealth.util.StreakCalculator
 
-class AchievementsViewModel : ViewModel() {
+class AchievementsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val stepsRepository = StepsRepository()
+    private val userRepository = UserRepository()
+    private val leagueRepository = LeagueRepository(application)
 
     var lifetimeSteps by mutableStateOf(0L)
         private set
 
-    var badges by mutableStateOf<List<Badge>>(emptyList())
+    var funStatistics by mutableStateOf<List<FunStatistic>>(emptyList())
         private set
 
-    var streakBadges by mutableStateOf<List<Badge>>(emptyList())
+    var placements by mutableStateOf<List<WeeklyPlacement>>(emptyList())
+        private set
+
+    // Starts as an empty (all-locked) result so the screen never has to handle null.
+    var progress by mutableStateOf<LeagueProgress>(AchievementCalculator.evaluate(emptyList()))
         private set
 
     var isLoading by mutableStateOf(true)
@@ -37,14 +48,15 @@ class AchievementsViewModel : ViewModel() {
         isLoading = true
         viewModelScope.launch {
             lifetimeSteps = stepsRepository.getMyLifetimeSteps()
-            badges = milestoneBadges(lifetimeSteps)
 
-            val profile = pk.edu.nust.nusthealth.data.remote.UserRepository().getUserProfile()
-            val dailyGoal = profile?.dailyGoal ?: 10000
+            val heightCm = userRepository.getUserProfile()?.heightCm ?: 170
+            funStatistics = generateFunStatistics(
+                DistanceCalculator.calculateDistanceKm(lifetimeSteps, heightCm)
+            )
 
-            val streakData = stepsRepository.getMyStepsForStreak()
-            val streakResult = StreakCalculator.calculateStreaks(streakData, dailyGoal)
-            streakBadges = streakBadges(streakResult.longestStreak)
+            // If this fails (e.g. offline) the rest of the screen still shows.
+            placements = try { leagueRepository.getMyPlacements() } catch (e: Exception) { emptyList() }
+            progress = AchievementCalculator.evaluate(placements)
 
             isLoading = false
         }

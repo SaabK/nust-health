@@ -10,6 +10,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -20,11 +22,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.DashboardViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
+    onViewFriends: () -> Unit,
     viewModel: DashboardViewModel = viewModel()
 ) {
     var isRefreshing by remember { mutableStateOf(false) }
@@ -37,116 +41,121 @@ fun DashboardScreen(
         }
     }
 
-    PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = {
-            coroutineScope.launch {
-                isRefreshing = true
-                viewModel.loadTodaySteps()
-                isRefreshing = false
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
+    Box(modifier = Modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                coroutineScope.launch {
+                    isRefreshing = true
+                    viewModel.loadTodaySteps()
+                    isRefreshing = false
+                }
+            },
+            modifier = Modifier.fillMaxSize()
         ) {
-            when {
-                viewModel.errorMessage != null -> {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = viewModel.errorMessage ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { coroutineScope.launch { viewModel.loadTodaySteps() } }) {
-                            Text("Try Again")
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    viewModel.errorMessage != null -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = viewModel.errorMessage ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(onClick = { coroutineScope.launch { viewModel.loadTodaySteps() } }) {
+                                Text("Try Again")
+                            }
                         }
                     }
-                }
 
-                viewModel.todaySteps == null -> {
-                    CircularProgressIndicator()
-                }
+                    viewModel.todaySteps == null -> {
+                        CircularProgressIndicator()
+                    }
 
-                else -> {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        AnimatedVisibility(
-                            visible = viewModel.justReachedGoal,
-                            enter = fadeIn() + scaleIn(),
-                            exit = fadeOut() + scaleOut()
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.padding(bottom = 16.dp)
+                    else -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AnimatedVisibility(
+                                visible = viewModel.justReachedGoal,
+                                enter = fadeIn() + scaleIn(),
+                                exit = fadeOut() + scaleOut()
                             ) {
-                                Text(
-                                    text = "🎉 Goal Reached!",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.padding(bottom = 16.dp)
+                                ) {
+                                    Text(
+                                        text = "🎉 Goal Reached!",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                                    )
+                                }
                             }
-                        }
 
-                        val animatedProgress by animateFloatAsState(
-                            targetValue = viewModel.progressFraction(),
-                            animationSpec = tween(durationMillis = 600),
-                            label = "goalProgress"
-                        )
-
-                        Box(contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                progress = { animatedProgress },
-                                modifier = Modifier.size(200.dp),
-                                strokeWidth = 12.dp,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            val animatedProgress by animateFloatAsState(
+                                targetValue = viewModel.progressFraction(),
+                                animationSpec = tween(durationMillis = 600),
+                                label = "goalProgress"
                             )
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = pk.edu.nust.nusthealth.util.NumberFormatter.formatWithCommas(viewModel.todaySteps ?: 0),
-                                    style = MaterialTheme.typography.displayLarge,
-                                    fontWeight = FontWeight.Bold
+
+                            Box(contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    progress = { animatedProgress },
+                                    modifier = Modifier.size(200.dp),
+                                    strokeWidth = 12.dp,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
                                 )
-                                Text(
-                                    text = "${viewModel.percentageComplete()}%",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = NumberFormatter.formatWithCommas(viewModel.todaySteps ?: 0),
+                                        style = MaterialTheme.typography.displayLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${viewModel.percentageComplete()}%",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Text(
+                                text = if (viewModel.stepsRemaining() > 0) {
+                                    "${NumberFormatter.formatWithCommas(viewModel.stepsRemaining())} steps to go"
+                                } else {
+                                    "Goal complete for today!"
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = String.format("%.2f km", viewModel.todayDistanceKm),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Text(
-                            text = if (viewModel.stepsRemaining() > 0) {
-                                "${pk.edu.nust.nusthealth.util.NumberFormatter.formatWithCommas(viewModel.stepsRemaining())} steps to go"
-                            } else {
-                                "Goal complete for today!"
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = String.format("%.2f km", viewModel.todayDistanceKm),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                     }
                 }
             }
+        }
+
+        IconButton(
+            onClick = onViewFriends,
+            modifier = Modifier.align(Alignment.TopStart).padding(top = 8.dp, start = 8.dp)
+        ) {
+            Icon(Icons.Filled.People, contentDescription = "View Friends")
         }
     }
 }

@@ -6,7 +6,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 import pk.edu.nust.nusthealth.model.FriendProfile
 import pk.edu.nust.nusthealth.util.LevelCalculator
-import java.time.LocalDate
 
 class FriendsRepository {
 
@@ -17,7 +16,8 @@ class FriendsRepository {
     suspend fun addFriendByCode(code: String) {
         val myUid = auth.currentUser?.uid ?: throw IllegalStateException("Not signed in")
 
-        val matches = firestore.collection("users")
+        // Friend codes live in the public profiles collection.
+        val matches = firestore.collection("profiles")
             .whereEqualTo("friendCode", code.uppercase().trim())
             .get()
             .await()
@@ -26,13 +26,13 @@ class FriendsRepository {
             throw IllegalArgumentException("No student found with that code")
         }
 
-        val friendDoc = matches.documents.first()
-        val friendUid = friendDoc.id
+        val friendUid = matches.documents.first().id
 
         if (friendUid == myUid) {
             throw IllegalArgumentException("You can't add yourself")
         }
 
+        // Mutual: each student's private friends list gets the other's uid.
         firestore.collection("users").document(myUid)
             .update("friends", FieldValue.arrayUnion(friendUid))
             .await()
@@ -42,12 +42,6 @@ class FriendsRepository {
             .await()
     }
 
-    /**
-     * Fetches full profile + live stats for every friend on the current
-     * user's friends list. Reuses the existing leaderboard queries (today,
-     * weekly) rather than writing new per-friend queries -- we already
-     * fetch everyone's data for those, so we just filter to friend uids.
-     */
     suspend fun getMyFriendsWithStats(): List<FriendProfile> {
         val myUid = auth.currentUser?.uid ?: return emptyList()
         val myDoc = firestore.collection("users").document(myUid).get().await()
@@ -61,13 +55,12 @@ class FriendsRepository {
         val weeklyLeaderboard = stepsRepository.getWeeklyLeaderboard().associateBy { it.uid }
 
         return friendUids.mapNotNull { friendUid ->
-            val friendDoc = firestore.collection("users").document(friendUid).get().await()
+            // Public profile only. A friend who hasn't opened the app since this
+            // update has no profile yet and is skipped until they do.
+            val friendDoc = firestore.collection("profiles").document(friendUid).get().await()
             val name = friendDoc.getString("displayName") ?: return@mapNotNull null
             val department = friendDoc.getString("department") ?: ""
 
-            // Lifetime steps for level -- one query per friend. Fine at
-            // small friend-list scale; would need a maintained running
-            // total if friend lists grow very large.
             val lifetimeSnapshot = firestore.collection("daily_steps")
                 .whereEqualTo("uid", friendUid)
                 .get()

@@ -8,15 +8,26 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import pk.edu.nust.nusthealth.data.remote.UserRepository
 
+/**
+ * NUST schools/institutes. Single source of truth: used by the onboarding
+ * dropdown AND the leaderboard department filter, so editing this list
+ * updates both automatically.
+ */
 val NUST_DEPARTMENTS = listOf(
-    "Computer Science",
-    "Electrical",
-    "Mechanical",
-    "Aerospace",
-    "Civil",
-    "Business",
-    "Architecture",
-    "Other"
+    "SMME",
+    "NICE",
+    "ASAB",
+    "SEECS",
+    "SCME",
+    "SCEE",
+    "IESE",
+    "IGIS",
+    "S3H",
+    "NBS",
+    "SNS",
+    "SADA",
+    "SINES",
+    "USPCAS-E"
 )
 
 class DisplayNameViewModel : ViewModel() {

@@ -30,16 +30,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        pk.edu.nust.nusthealth.util.NotificationHelper.createNotificationChannel(this)
         enableEdgeToEdge()
 
         setContent {
             NUSTHealthTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
 
+
+
                     // Tracks whether we've confirmed a signed-in user.
                     // Starts by checking if Firebase already remembers a session.
                     var isSignedIn by remember {
                         mutableStateOf(firebaseAuth.currentUser != null)
+                    }
+
+                    val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+                    ) { /* result ignored -- if denied, notifications just silently won't show, no crash */ }
+
+                    LaunchedEffect(Unit) {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
                     }
 
                     // Handles the case where the app was opened FRESH via the

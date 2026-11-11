@@ -221,6 +221,49 @@ class StepsRepository {
         return history.map { it.date to it.steps }
     }
 
+    /**
+     * Same as getMyHistory(), but batches whereIn calls in groups of 30 to
+     * support ranges longer than Firestore's single-query cap -- needed for
+     * the heatmap's 90-day view (getMyHistory alone would throw past 30 days).
+     */
+    suspend fun getMyHistoryExtended(days: Int): List<HistoryEntry> {
+        val user = auth.currentUser ?: return emptyList()
+        val today = LocalDate.now()
+        val startDate = today.minusDays((days - 1).toLong())
+
+        val dates = generateSequence(startDate) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(today) }
+            .map { it.toString() }
+            .toList()
+
+        val profile = userRepository.getUserProfile()
+        val heightCm = profile?.heightCm ?: 170
+        val weightKg = profile?.weightKg ?: 65
+
+        val stepsByDate = mutableMapOf<String, Long>()
+        for (batch in dates.chunked(30)) {
+            val snapshot = firestore.collection("daily_steps")
+                .whereEqualTo("uid", user.uid)
+                .whereIn("date", batch)
+                .get()
+                .await()
+            snapshot.documents.forEach { doc ->
+                val date = doc.getString("date") ?: return@forEach
+                stepsByDate[date] = doc.getLong("steps") ?: 0
+            }
+        }
+
+        return dates.map { date ->
+            val steps = stepsByDate[date] ?: 0
+            HistoryEntry(
+                date = date,
+                steps = steps,
+                distanceKm = DistanceCalculator.calculateDistanceKm(steps, heightCm),
+                calories = CalorieCalculator.calculateCalories(steps, weightKg)
+            )
+        }
+    }
+
     private suspend fun fetchRawEntriesByDates(dates: List<String>): List<LeaderboardEntry> {
         val snapshot = firestore.collection("daily_steps")
             .whereIn("date", dates)

@@ -8,15 +8,22 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import pk.edu.nust.nusthealth.data.health.HealthConnectRepository
+import pk.edu.nust.nusthealth.data.remote.LeagueRepository
+import pk.edu.nust.nusthealth.data.remote.ProfileRepository
+import pk.edu.nust.nusthealth.data.remote.RatingRepository
 import pk.edu.nust.nusthealth.data.remote.StepsRepository
 import pk.edu.nust.nusthealth.data.remote.UserRepository
 import pk.edu.nust.nusthealth.util.DistanceCalculator
+import pk.edu.nust.nusthealth.util.NotificationHelper
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
     private val healthConnectRepository = HealthConnectRepository(application)
     private val stepsRepository = StepsRepository()
     private val userRepository = UserRepository()
+    private val leagueRepository = LeagueRepository(application)
+    private val profileRepository = ProfileRepository(application)
+    private val ratingRepository = RatingRepository(application)
 
     var todaySteps by mutableStateOf<Long?>(null)
         private set
@@ -36,6 +43,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         private set
 
     init {
+        // Independent of the step load, so a Health Connect problem never
+        // blocks the public profile from being created.
+        viewModelScope.launch { profileRepository.ensurePublicProfile() }
         viewModelScope.launch { loadTodaySteps() }
     }
 
@@ -56,8 +66,22 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 hasCelebratedThisSession = true
             }
 
+            NotificationHelper.maybeShowEveningGoalNudge(
+                context = getApplication(),
+                currentSteps = steps,
+                dailyGoal = dailyGoal,
+                stepsRemaining = stepsRemaining()
+            )
+
             stepsRepository.uploadTodaySteps(steps)
             stepsRepository.backfillRecentDays(healthConnectRepository)
+
+            // After the backfill, so corrected past days count. League results
+            // are locked in first so a just-finished week is part of the rating.
+            viewModelScope.launch {
+                leagueRepository.finalizeCompletedWeeks()
+                ratingRepository.updateRatingIfNeeded()
+            }
         } catch (exception: Exception) {
             errorMessage = "Couldn't load your steps. Pull down to try again."
         }

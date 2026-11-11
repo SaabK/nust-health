@@ -1,5 +1,6 @@
 package pk.edu.nust.nusthealth.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -10,25 +11,52 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import pk.edu.nust.nusthealth.data.remote.LastWeekResult
+import pk.edu.nust.nusthealth.data.remote.RatingBadge
+import pk.edu.nust.nusthealth.model.LeaderboardEntry
+import pk.edu.nust.nusthealth.ui.components.Avatar
+import pk.edu.nust.nusthealth.ui.components.RatingChip
+import pk.edu.nust.nusthealth.ui.components.rememberRatings
+import pk.edu.nust.nusthealth.ui.components.rememberThumbnails
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.ALL_DEPARTMENTS
 import pk.edu.nust.nusthealth.viewmodel.LeaderboardPeriod
 import pk.edu.nust.nusthealth.viewmodel.LeaderboardViewModel
 import pk.edu.nust.nusthealth.viewmodel.NUST_DEPARTMENTS
 
+private fun rankLabel(rank: Int): String = when (rank) {
+    1 -> "🥇"
+    2 -> "🥈"
+    3 -> "🥉"
+    else -> "#$rank"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LeaderboardScreen(
+    onStudentClick: (String) -> Unit,
     viewModel: LeaderboardViewModel = viewModel()
 ) {
     var departmentMenuExpanded by remember { mutableStateOf(false) }
     val departmentOptions = listOf(ALL_DEPARTMENTS) + NUST_DEPARTMENTS
+    val isLeague = viewModel.selectedPeriod == LeaderboardPeriod.LEAGUE
+
+    // Photos and ratings for the top 100 rows plus last week's podium. Rows
+    // beyond that show an initial letter and no badge, which keeps the number
+    // of downloads bounded.
+    val visibleUids = remember(viewModel.entries, viewModel.lastWeek) {
+        (viewModel.entries.take(100).map { it.uid } +
+                (viewModel.lastWeek?.podium?.map { it.uid } ?: emptyList())).distinct()
+    }
+    val photos = rememberThumbnails(visibleUids)
+    val ratings = rememberRatings(visibleUids)
 
     Column(modifier = Modifier.fillMaxSize()) {
 
-        // Today/Week/Month/All-Time chips.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -45,32 +73,34 @@ fun LeaderboardScreen(
             }
         }
 
-        // Department filter dropdown.
-        ExposedDropdownMenuBox(
-            expanded = departmentMenuExpanded,
-            onExpandedChange = { departmentMenuExpanded = it },
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)
-        ) {
-            OutlinedTextField(
-                value = viewModel.selectedDepartment,
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Department") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = departmentMenuExpanded) },
-                modifier = Modifier.fillMaxWidth().menuAnchor()
-            )
-            ExposedDropdownMenu(
+        // The league is one global competition, so no department filter there.
+        if (!isLeague) {
+            ExposedDropdownMenuBox(
                 expanded = departmentMenuExpanded,
-                onDismissRequest = { departmentMenuExpanded = false }
+                onExpandedChange = { departmentMenuExpanded = it },
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)
             ) {
-                departmentOptions.forEach { dept ->
-                    DropdownMenuItem(
-                        text = { Text(dept) },
-                        onClick = {
-                            viewModel.onDepartmentSelected(dept)
-                            departmentMenuExpanded = false
-                        }
-                    )
+                OutlinedTextField(
+                    value = viewModel.selectedDepartment,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Department") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = departmentMenuExpanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = departmentMenuExpanded,
+                    onDismissRequest = { departmentMenuExpanded = false }
+                ) {
+                    departmentOptions.forEach { dept ->
+                        DropdownMenuItem(
+                            text = { Text(dept) },
+                            onClick = {
+                                viewModel.onDepartmentSelected(dept)
+                                departmentMenuExpanded = false
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -94,51 +124,209 @@ fun LeaderboardScreen(
                     }
                 }
 
-                viewModel.entries.isEmpty() -> {
-                    Text(
-                        "No steps recorded yet",
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
-
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
                     ) {
-                        itemsIndexed(viewModel.entries) { index, entry ->
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "#${index + 1}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.width(48.dp)
-                                    )
-                                    Text(
-                                        text = entry.displayName,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = NumberFormatter.formatWithCommas(entry.steps),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                        if (isLeague) {
+                            item {
+                                LeagueHeaderCard(
+                                    weekNumber = viewModel.leagueWeekNumber(),
+                                    daysLeft = viewModel.leagueDaysLeft()
+                                )
+                            }
+                            viewModel.lastWeek?.takeIf { it.podium.isNotEmpty() }?.let { result ->
+                                item { LastWeekCard(result, photos, ratings, onStudentClick) }
+                            }
+                            item {
+                                Text(
+                                    "Current standings",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                                )
+                            }
+                        }
+
+                        if (viewModel.entries.isEmpty()) {
+                            item {
+                                Text(
+                                    if (isLeague) "No steps recorded yet this week" else "No steps recorded yet",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(24.dp)
+                                )
+                            }
+                        } else {
+                            itemsIndexed(viewModel.entries) { index, entry ->
+                                LeaderboardRow(
+                                    rank = index + 1,
+                                    entry = entry,
+                                    isMe = entry.uid == viewModel.myUid,
+                                    photo = photos[entry.uid],
+                                    rating = ratings[entry.uid]?.score,
+                                    onClick = { onStudentClick(entry.uid) }
+                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LeagueHeaderCard(weekNumber: Int, daysLeft: Long) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    "Week $weekNumber League",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text("Monday to Sunday", style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                when {
+                    daysLeft <= 0L -> "Final day"
+                    daysLeft == 1L -> "1 day left"
+                    else -> "$daysLeft days left"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun LastWeekCard(
+    result: LastWeekResult,
+    photos: Map<String, ByteArray?>,
+    ratings: Map<String, RatingBadge>,
+    onStudentClick: (String) -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Week ${result.weekNumber} Results",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    if (result.isFinal) "Final" else "Provisional",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (result.isFinal) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            result.podium.forEachIndexed { index, entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onStudentClick(entry.uid) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(rankLabel(index + 1), modifier = Modifier.width(40.dp))
+                    Avatar(photoBytes = photos[entry.uid], name = entry.displayName, size = 36.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        entry.displayName,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ratings[entry.uid]?.score?.let { score ->
+                        RatingChip(score)
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        NumberFormatter.formatWithCommas(entry.steps),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeaderboardRow(
+    rank: Int,
+    entry: LeaderboardEntry,
+    isMe: Boolean,
+    photo: ByteArray?,
+    rating: Double?,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        colors = if (isMe) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        else CardDefaults.cardColors()
+    ) {
+        // The click sits on the Row inside the Card, so the ripple follows the Card's rounded corners.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = rankLabel(rank),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(44.dp)
+            )
+            Avatar(photoBytes = photo, name = entry.displayName, size = 40.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isMe) "${entry.displayName} (you)" else entry.displayName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                // Second line: rating badge, then department. Skipped when both are empty.
+                if (rating != null || entry.department.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (rating != null) {
+                            RatingChip(rating)
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        if (entry.department.isNotBlank()) {
+                            Text(
+                                text = entry.department,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = NumberFormatter.formatWithCommas(entry.steps),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

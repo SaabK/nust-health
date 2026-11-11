@@ -6,45 +6,62 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.firebase.auth.FirebaseAuth
+import pk.edu.nust.nusthealth.data.remote.ProfileRepository
 import pk.edu.nust.nusthealth.data.remote.StepsRepository
 import pk.edu.nust.nusthealth.data.remote.UserRepository
+import pk.edu.nust.nusthealth.model.HistoryEntry
+import pk.edu.nust.nusthealth.ui.components.Avatar
+import pk.edu.nust.nusthealth.ui.components.CompactHeatmap
 import pk.edu.nust.nusthealth.util.LevelCalculator
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.util.StreakCalculator
-import pk.edu.nust.nusthealth.viewmodel.FriendsViewModel
 
 @Composable
 fun ProfileScreen(
     onSignedOut: () -> Unit,
     onViewAchievements: () -> Unit,
-    onViewFriends: () -> Unit
+    onViewWeeklyReport: () -> Unit,
+    onEditProfile: () -> Unit
 ) {
+    val context = LocalContext.current
     val auth = FirebaseAuth.getInstance()
     val userRepository = remember { UserRepository() }
     val stepsRepository = remember { StepsRepository() }
-    val friendsViewModel: FriendsViewModel = viewModel()
+    val profileRepository = remember { ProfileRepository(context.applicationContext) }
 
     var displayName by remember { mutableStateOf("") }
     var department by remember { mutableStateOf("") }
+    var bio by remember { mutableStateOf("") }
+    var photoBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var rating by remember { mutableStateOf<Double?>(null) }
+    var ratingTitle by remember { mutableStateOf("Unrated") }
     var dailyGoal by remember { mutableStateOf(10000) }
-    var friendCode by remember { mutableStateOf("") }
+    var friendCount by remember { mutableStateOf(0) }
     var lifetimeSteps by remember { mutableStateOf(0L) }
     var weeklySteps by remember { mutableStateOf(0L) }
     var monthlySteps by remember { mutableStateOf(0L) }
     var todayRank by remember { mutableStateOf<Int?>(null) }
     var currentStreak by remember { mutableStateOf(0) }
+    var heatmapEntries by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
-        val profile = userRepository.getUserProfile()
-        displayName = profile?.displayName ?: ""
-        department = profile?.department ?: ""
-        dailyGoal = profile?.dailyGoal ?: 10000
-        friendCode = profile?.friendCode ?: ""
+        val privateProfile = userRepository.getUserProfile()
+        val publicProfile = profileRepository.getMyPublicProfile()
+
+        displayName = publicProfile?.displayName ?: privateProfile?.displayName ?: ""
+        department = publicProfile?.department ?: privateProfile?.department ?: ""
+        bio = publicProfile?.bio ?: ""
+        photoBytes = publicProfile?.photo
+        rating = publicProfile?.rating
+        ratingTitle = publicProfile?.ratingTitle ?: "Unrated"
+        dailyGoal = privateProfile?.dailyGoal ?: 10000
+        friendCount = privateProfile?.friendCount ?: 0
 
         lifetimeSteps = stepsRepository.getMyLifetimeSteps()
         weeklySteps = stepsRepository.getWeeklyLeaderboard()
@@ -56,6 +73,8 @@ fun ProfileScreen(
         val streakData = stepsRepository.getMyStepsForStreak()
         val streakResult = StreakCalculator.calculateStreaks(streakData, dailyGoal)
         currentStreak = streakResult.currentStreak
+
+        heatmapEntries = stepsRepository.getMyHistoryExtended(60)
 
         isLoading = false
     }
@@ -75,19 +94,7 @@ fun ProfileScreen(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Surface(
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(80.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = displayName.firstOrNull()?.uppercase() ?: "?",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
+                Avatar(photoBytes = photoBytes, name = displayName, size = 96.dp)
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
@@ -95,8 +102,22 @@ fun ProfileScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (bio.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        bio,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(onClick = onEditProfile) {
+                    Text("Edit Profile")
+                }
             }
         }
+
+        item { RatingCard(rating = rating, title = ratingTitle) }
 
         item {
             StatsGrid(
@@ -106,60 +127,17 @@ fun ProfileScreen(
                 weeklySteps = weeklySteps,
                 monthlySteps = monthlySteps,
                 todayRank = todayRank,
-                currentStreak = currentStreak
+                currentStreak = currentStreak,
+                friendCount = friendCount
             )
         }
 
         item {
             Spacer(modifier = Modifier.height(24.dp))
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Your Friend Code", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        friendCode,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text("Add a Friend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = friendsViewModel.codeInput,
-                        onValueChange = friendsViewModel::onCodeChanged,
-                        label = { Text("Friend's code") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (friendsViewModel.message != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            friendsViewModel.message ?: "",
-                            color = if (friendsViewModel.isError) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { friendsViewModel.onAddFriendClicked() },
-                        enabled = !friendsViewModel.isAdding,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (friendsViewModel.isAdding) "Adding..." else "Add Friend")
-                    }
+                Box(modifier = Modifier.padding(16.dp)) {
+                    CompactHeatmap(entries = heatmapEntries, dailyGoal = dailyGoal)
                 }
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onViewFriends,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("View Friends")
             }
         }
 
@@ -167,6 +145,10 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(24.dp))
             Button(onClick = onViewAchievements, modifier = Modifier.fillMaxWidth()) {
                 Text("View Achievements")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(onClick = onViewWeeklyReport, modifier = Modifier.fillMaxWidth()) {
+                Text("Weekly Report")
             }
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(
@@ -183,6 +165,61 @@ fun ProfileScreen(
 }
 
 @Composable
+private fun RatingCard(rating: Double?, title: String) {
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("Walker Rating", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (rating == null) {
+                Text("Unrated", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Your rating appears after your first week in the app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        String.format("%.1f", rating),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        " / 10",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { (rating / 10.0).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "Based on your last 30 days and recent league finishes. " +
+                            "Walk 8,000+ steps most days and place in the weekly league to climb.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatsGrid(
     lifetimeSteps: Long,
     level: Int,
@@ -190,7 +227,8 @@ private fun StatsGrid(
     weeklySteps: Long,
     monthlySteps: Long,
     todayRank: Int?,
-    currentStreak: Int
+    currentStreak: Int,
+    friendCount: Int
 ) {
     val stats = listOf(
         "Level" to "$level",
@@ -200,7 +238,7 @@ private fun StatsGrid(
         "This Week" to NumberFormatter.formatWithCommas(weeklySteps),
         "This Month" to NumberFormatter.formatWithCommas(monthlySteps),
         "Current Streak" to "$currentStreak days",
-        "Friends" to "Coming soon"
+        "Friends" to "$friendCount"
     )
 
     Column {

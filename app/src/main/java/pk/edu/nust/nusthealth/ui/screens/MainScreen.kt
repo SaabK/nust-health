@@ -2,28 +2,25 @@ package pk.edu.nust.nusthealth.ui.screens
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.compose.material.icons.filled.History
-import pk.edu.nust.nusthealth.ui.screens.AchievementsScreen
-import pk.edu.nust.nusthealth.ui.screens.FriendsScreen
+import androidx.navigation.navArgument
+import com.google.firebase.auth.FirebaseAuth
 
-/**
- * Each tab is a sealed route -- using a sealed class instead of raw strings
- * avoids typos when navigating (compiler catches mistakes instead of a
- * silent runtime failure from a mistyped route string).
- */
 sealed class Tab(val route: String, val label: String) {
     object Dashboard : Tab("dashboard", "Home")
     object History : Tab("history", "History")
@@ -33,19 +30,28 @@ sealed class Tab(val route: String, val label: String) {
 
 private val tabs = listOf(Tab.Dashboard, Tab.History, Tab.Leaderboard, Tab.Profile)
 
-/**
- * The main app shell once a student is signed in and Health Connect is ready.
- * Owns the bottom nav bar and the NavHost that swaps content between tabs.
- *
- * onSignedOut is passed down to ProfileScreen so it can bubble back up to
- * MainActivity, which is responsible for flipping isSignedIn back to false
- * and returning to the SignInScreen.
- */
 @Composable
 fun MainScreen(
     onSignedOut: () -> Unit
 ) {
     val navController = rememberNavController()
+    val myUid = remember { FirebaseAuth.getInstance().currentUser?.uid }
+
+    // Tapping yourself goes to your own Profile tab (where you can edit it);
+    // tapping anyone else opens their public profile.
+    val openStudent: (String) -> Unit = { uid ->
+        if (uid == myUid) {
+            navController.navigate(Tab.Profile.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        } else {
+            navController.navigate("student/$uid")
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -60,9 +66,6 @@ fun MainScreen(
                         selected = isSelected,
                         onClick = {
                             navController.navigate(tab.route) {
-                                // Avoids building up a huge back stack of
-                                // repeated tab visits -- always pop back to
-                                // the graph's start before navigating.
                                 popUpTo(navController.graph.findStartDestination().id) {
                                     saveState = true
                                 }
@@ -92,18 +95,35 @@ fun MainScreen(
             startDestination = Tab.Dashboard.route,
             modifier = Modifier.padding(innerPadding)
         ) {
-            composable(Tab.Dashboard.route) { DashboardScreen() }
+            composable(Tab.Dashboard.route) {
+                DashboardScreen(onViewFriends = { navController.navigate("friends") })
+            }
             composable(Tab.History.route) { HistoryScreen() }
-            composable(Tab.Leaderboard.route) { LeaderboardScreen() }
+            composable(Tab.Leaderboard.route) {
+                LeaderboardScreen(onStudentClick = openStudent)
+            }
             composable(Tab.Profile.route) {
                 ProfileScreen(
                     onSignedOut = onSignedOut,
                     onViewAchievements = { navController.navigate("achievements") },
-                    onViewFriends = { navController.navigate("friends") }
+                    onViewWeeklyReport = { navController.navigate("weekly_report") },
+                    onEditProfile = { navController.navigate("edit_profile") }
                 )
             }
             composable("achievements") { AchievementsScreen() }
-            composable("friends") { FriendsScreen() }
+            composable("friends") {
+                FriendsScreen(onStudentClick = openStudent)
+            }
+            composable("weekly_report") { WeeklyReportScreen() }
+            composable("edit_profile") {
+                EditProfileScreen(onDone = { navController.popBackStack() })
+            }
+            composable(
+                route = "student/{uid}",
+                arguments = listOf(navArgument("uid") { type = NavType.StringType })
+            ) {
+                StudentProfileScreen()
+            }
         }
     }
 }
