@@ -26,7 +26,8 @@ fun ProfileScreen(
     onSignedOut: () -> Unit,
     onViewAchievements: () -> Unit,
     onViewWeeklyReport: () -> Unit,
-    onEditProfile: () -> Unit
+    onEditProfile: () -> Unit,
+    onEditGoal: () -> Unit
 ) {
     val context = LocalContext.current
     val auth = FirebaseAuth.getInstance()
@@ -149,6 +150,10 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(onClick = onViewWeeklyReport, modifier = Modifier.fillMaxWidth()) {
                 Text("Weekly Report")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(onClick = onEditGoal, modifier = Modifier.fillMaxWidth()) {
+                Text("Change Daily Goal")
             }
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(

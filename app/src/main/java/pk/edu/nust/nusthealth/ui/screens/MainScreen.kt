@@ -107,7 +107,8 @@ fun MainScreen(
                     onSignedOut = onSignedOut,
                     onViewAchievements = { navController.navigate("achievements") },
                     onViewWeeklyReport = { navController.navigate("weekly_report") },
-                    onEditProfile = { navController.navigate("edit_profile") }
+                    onEditProfile = { navController.navigate("edit_profile") },
+                    onEditGoal = { navController.navigate("edit_goal") }
                 )
             }
             composable("achievements") { AchievementsScreen() }
@@ -117,6 +118,9 @@ fun MainScreen(
             composable("weekly_report") { WeeklyReportScreen() }
             composable("edit_profile") {
                 EditProfileScreen(onDone = { navController.popBackStack() })
+            }
+            composable("edit_goal") {
+                EditGoalScreen(onDone = { navController.popBackStack() })
             }
             composable(
                 route = "student/{uid}",

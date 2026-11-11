@@ -6,6 +6,10 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 import kotlin.random.Random
 
+/** Daily goal limits. The same numbers are enforced by the Firestore rules. */
+const val MIN_DAILY_GOAL = 10_000
+const val MAX_DAILY_GOAL = 50_000
+
 data class UserProfile(
     val displayName: String,
     val department: String,
@@ -29,7 +33,9 @@ class UserRepository {
         val department = doc.getString("department") ?: ""
         val height = doc.getLong("heightCm")?.toInt() ?: 170
         val weight = doc.getLong("weightKg")?.toInt() ?: 65
-        val goal = doc.getLong("dailyGoal")?.toInt() ?: 10000
+        // Clamped on read: an old or tampered value below the minimum is treated as the minimum.
+        val goal = (doc.getLong("dailyGoal")?.toInt() ?: MIN_DAILY_GOAL)
+            .coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)
         val friendCode = doc.getString("friendCode") ?: ""
         val friendCount = (doc.get("friends") as? List<*>)?.size ?: 0
         return UserProfile(name, department, height, weight, goal, friendCode, friendCount)
@@ -44,7 +50,7 @@ class UserRepository {
             "department" to department,
             "heightCm" to heightCm,
             "weightKg" to weightKg,
-            "dailyGoal" to 10000,
+            "dailyGoal" to MIN_DAILY_GOAL,
             "friendCode" to friendCode,
             "friends" to listOf<String>(),
             "email" to (user.email ?: ""),
@@ -69,7 +75,7 @@ class UserRepository {
         val user = auth.currentUser ?: throw IllegalStateException("No signed-in user")
         firestore.collection("users")
             .document(user.uid)
-            .update("dailyGoal", newGoal)
+            .update("dailyGoal", newGoal.coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL))
             .await()
     }
 
