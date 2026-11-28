@@ -17,9 +17,11 @@ import pk.edu.nust.nusthealth.data.remote.UserRepository
 import pk.edu.nust.nusthealth.model.HistoryEntry
 import pk.edu.nust.nusthealth.ui.components.Avatar
 import pk.edu.nust.nusthealth.ui.components.CompactHeatmap
+import pk.edu.nust.nusthealth.util.GoalHistory
 import pk.edu.nust.nusthealth.util.LevelCalculator
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.util.StreakCalculator
+import pk.edu.nust.nusthealth.util.safely
 
 @Composable
 fun ProfileScreen(
@@ -50,10 +52,23 @@ fun ProfileScreen(
     var currentStreak by remember { mutableStateOf(0) }
     var heatmapEntries by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var reloadKey by remember { mutableStateOf(0) }
 
-    LaunchedEffect(Unit) {
-        val privateProfile = userRepository.getUserProfile()
-        val publicProfile = profileRepository.getMyPublicProfile()
+    LaunchedEffect(reloadKey) {
+        isLoading = true
+        loadFailed = false
+
+        // Each piece loads on its own: a failure leaves that piece at its
+        // default instead of crashing the screen.
+        val privateProfile = safely { userRepository.getUserProfile() }
+        val publicProfile = safely { profileRepository.getMyPublicProfile() }
+
+        if (privateProfile == null && publicProfile == null) {
+            loadFailed = true
+            isLoading = false
+            return@LaunchedEffect
+        }
 
         displayName = publicProfile?.displayName ?: privateProfile?.displayName ?: ""
         department = publicProfile?.department ?: privateProfile?.department ?: ""
@@ -63,19 +78,25 @@ fun ProfileScreen(
         ratingTitle = publicProfile?.ratingTitle ?: "Unrated"
         dailyGoal = privateProfile?.dailyGoal ?: 10000
         friendCount = privateProfile?.friendCount ?: 0
+        val goalHistory = privateProfile?.goalHistory ?: emptyMap()
 
-        lifetimeSteps = stepsRepository.getMyLifetimeSteps()
-        weeklySteps = stepsRepository.getWeeklyLeaderboard()
-            .find { it.uid == auth.currentUser?.uid }?.steps ?: 0L
-        monthlySteps = stepsRepository.getMonthlyLeaderboard()
-            .find { it.uid == auth.currentUser?.uid }?.steps ?: 0L
-        todayRank = stepsRepository.getMyTodayRank()
+        lifetimeSteps = safely { stepsRepository.getMyLifetimeSteps() } ?: 0L
+        weeklySteps = safely {
+            stepsRepository.getWeeklyLeaderboard().find { it.uid == auth.currentUser?.uid }?.steps
+        } ?: 0L
+        monthlySteps = safely {
+            stepsRepository.getMonthlyLeaderboard().find { it.uid == auth.currentUser?.uid }?.steps
+        } ?: 0L
+        todayRank = safely { stepsRepository.getMyTodayRank() }
 
-        val streakData = stepsRepository.getMyStepsForStreak()
-        val streakResult = StreakCalculator.calculateStreaks(streakData, dailyGoal)
+        // Each day is judged by the goal the student had on that day.
+        val streakData = safely { stepsRepository.getMyStepsForStreak() } ?: emptyList()
+        val streakResult = StreakCalculator.calculateStreaks(streakData) { date ->
+            GoalHistory.goalFor(date, goalHistory, dailyGoal)
+        }
         currentStreak = streakResult.currentStreak
 
-        heatmapEntries = stepsRepository.getMyHistoryExtended(60)
+        heatmapEntries = safely { stepsRepository.getMyHistoryExtended(60) } ?: emptyList()
 
         isLoading = false
     }
@@ -83,6 +104,21 @@ fun ProfileScreen(
     if (isLoading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
+        }
+        return
+    }
+
+    if (loadFailed) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Couldn't load your profile. Check your connection and try again.",
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(onClick = { reloadKey++ }) { Text("Try Again") }
+            }
         }
         return
     }
@@ -214,8 +250,9 @@ private fun RatingCard(rating: Double?, title: String) {
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "Based on your last 30 days and recent league finishes. " +
-                            "Walk 8,000+ steps most days and place in the weekly league to climb.",
+                    "Based on your last 30 days and recent league finishes. Walk 8,000+ steps " +
+                            "most days, reach your daily goal (a higher goal counts for more), and " +
+                            "place in the weekly league to climb.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

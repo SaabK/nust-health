@@ -24,6 +24,8 @@ import pk.edu.nust.nusthealth.ui.components.rememberThumbnails
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.FriendsListViewModel
 import pk.edu.nust.nusthealth.viewmodel.FriendsViewModel
+import pk.edu.nust.nusthealth.util.safely
+
 
 @Composable
 fun FriendsScreen(
@@ -34,7 +36,7 @@ fun FriendsScreen(
     var myFriendCode by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        myFriendCode = UserRepository().getUserProfile()?.friendCode ?: ""
+        myFriendCode = safely { UserRepository().getUserProfile() }?.friendCode ?: ""
     }
 
     val photos = rememberThumbnails(listViewModel.friends.map { it.uid })

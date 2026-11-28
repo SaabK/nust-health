@@ -1,6 +1,7 @@
 package pk.edu.nust.nusthealth.ui.screens
 
-import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -11,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -20,6 +23,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.google.firebase.auth.FirebaseAuth
+import pk.edu.nust.nusthealth.util.rememberIsOnline
 
 sealed class Tab(val route: String, val label: String) {
     object Dashboard : Tab("dashboard", "Home")
@@ -36,6 +40,7 @@ fun MainScreen(
 ) {
     val navController = rememberNavController()
     val myUid = remember { FirebaseAuth.getInstance().currentUser?.uid }
+    val isOnline = rememberIsOnline()
 
     // Tapping yourself goes to your own Profile tab (where you can edit it);
     // tapping anyone else opens their public profile.
@@ -90,44 +95,66 @@ fun MainScreen(
             }
         }
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Tab.Dashboard.route,
-            modifier = Modifier.padding(innerPadding)
-        ) {
-            composable(Tab.Dashboard.route) {
-                DashboardScreen(onViewFriends = { navController.navigate("friends") })
+        Column(modifier = Modifier.padding(innerPadding)) {
+            AnimatedVisibility(visible = !isOnline) {
+                OfflineBanner()
             }
-            composable(Tab.History.route) { HistoryScreen() }
-            composable(Tab.Leaderboard.route) {
-                LeaderboardScreen(onStudentClick = openStudent)
-            }
-            composable(Tab.Profile.route) {
-                ProfileScreen(
-                    onSignedOut = onSignedOut,
-                    onViewAchievements = { navController.navigate("achievements") },
-                    onViewWeeklyReport = { navController.navigate("weekly_report") },
-                    onEditProfile = { navController.navigate("edit_profile") },
-                    onEditGoal = { navController.navigate("edit_goal") }
-                )
-            }
-            composable("achievements") { AchievementsScreen() }
-            composable("friends") {
-                FriendsScreen(onStudentClick = openStudent)
-            }
-            composable("weekly_report") { WeeklyReportScreen() }
-            composable("edit_profile") {
-                EditProfileScreen(onDone = { navController.popBackStack() })
-            }
-            composable("edit_goal") {
-                EditGoalScreen(onDone = { navController.popBackStack() })
-            }
-            composable(
-                route = "student/{uid}",
-                arguments = listOf(navArgument("uid") { type = NavType.StringType })
+
+            NavHost(
+                navController = navController,
+                startDestination = Tab.Dashboard.route,
+                modifier = Modifier.weight(1f)
             ) {
-                StudentProfileScreen()
+                composable(Tab.Dashboard.route) {
+                    DashboardScreen(onViewFriends = { navController.navigate("friends") })
+                }
+                composable(Tab.History.route) { HistoryScreen() }
+                composable(Tab.Leaderboard.route) {
+                    LeaderboardScreen(onStudentClick = openStudent)
+                }
+                composable(Tab.Profile.route) {
+                    ProfileScreen(
+                        onSignedOut = onSignedOut,
+                        onViewAchievements = { navController.navigate("achievements") },
+                        onViewWeeklyReport = { navController.navigate("weekly_report") },
+                        onEditProfile = { navController.navigate("edit_profile") },
+                        onEditGoal = { navController.navigate("edit_goal") }
+                    )
+                }
+                composable("achievements") { AchievementsScreen() }
+                composable("friends") {
+                    FriendsScreen(onStudentClick = openStudent)
+                }
+                composable("weekly_report") { WeeklyReportScreen() }
+                composable("edit_profile") {
+                    EditProfileScreen(onDone = { navController.popBackStack() })
+                }
+                composable("edit_goal") {
+                    EditGoalScreen(onDone = { navController.popBackStack() })
+                }
+                composable(
+                    route = "student/{uid}",
+                    arguments = listOf(navArgument("uid") { type = NavType.StringType })
+                ) {
+                    StudentProfileScreen()
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun OfflineBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = "You're offline. Showing saved data; your steps sync when you reconnect.",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        )
     }
 }

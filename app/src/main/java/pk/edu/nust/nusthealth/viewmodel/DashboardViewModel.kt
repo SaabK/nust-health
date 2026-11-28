@@ -15,6 +15,7 @@ import pk.edu.nust.nusthealth.data.remote.StepsRepository
 import pk.edu.nust.nusthealth.data.remote.UserRepository
 import pk.edu.nust.nusthealth.util.DistanceCalculator
 import pk.edu.nust.nusthealth.util.NotificationHelper
+import pk.edu.nust.nusthealth.util.safely
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -52,12 +53,16 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     suspend fun loadTodaySteps() {
         errorMessage = null
         try {
+            // Steps come from the phone itself, so this works offline.
             val steps = healthConnectRepository.readTodaySteps()
             todaySteps = steps
 
-            val profile = userRepository.getUserProfile()
+            // The profile only supplies height and goal. If it can't be read
+            // (offline and never saved here), keep the last-known goal instead
+            // of failing the whole screen.
+            val profile = safely { userRepository.getUserProfile() }
             val heightCm = profile?.heightCm ?: 170
-            dailyGoal = profile?.dailyGoal ?: 10000
+            dailyGoal = profile?.dailyGoal ?: dailyGoal
 
             todayDistanceKm = DistanceCalculator.calculateDistanceKm(steps, heightCm)
 
@@ -73,8 +78,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 stepsRemaining = stepsRemaining()
             )
 
-            stepsRepository.uploadTodaySteps(steps)
-            stepsRepository.backfillRecentDays(healthConnectRepository)
+            // Uploads are queued on the phone and sent when a connection exists.
+            safely { stepsRepository.uploadTodaySteps(steps) }
+            safely { stepsRepository.backfillRecentDays(healthConnectRepository) }
 
             // After the backfill, so corrected past days count. League results
             // are locked in first so a just-finished week is part of the rating.

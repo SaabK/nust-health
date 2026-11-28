@@ -2,6 +2,7 @@ package pk.edu.nust.nusthealth.data.remote
 
 import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
+import pk.edu.nust.nusthealth.util.GoalHistory
 import pk.edu.nust.nusthealth.util.LeagueWeek
 import pk.edu.nust.nusthealth.util.RatingCalculator
 import java.time.Instant
@@ -21,6 +22,7 @@ class RatingRepository(context: Context) {
     private val prefs = appContext.getSharedPreferences("rating_prefs", Context.MODE_PRIVATE)
     private val auth = FirebaseAuth.getInstance()
     private val stepsRepository = StepsRepository()
+    private val userRepository = UserRepository()
     private val leagueRepository = LeagueRepository(appContext)
     private val profileRepository = ProfileRepository(appContext)
     private val ratingBadgeRepository = RatingBadgeRepository.get(appContext)
@@ -28,9 +30,8 @@ class RatingRepository(context: Context) {
     suspend fun updateRatingIfNeeded() {
         val user = auth.currentUser ?: return
         val today = LocalDate.now()
-        // "v2": bumped in Step 60 so every rating is recalculated once and
-        // gets written to the new ratings collection.
-        val doneKey = "rating_date_v2_${user.uid}"
+        // "v3": bumped in Step 63 so every rating is recalculated once with Goal Power.
+        val doneKey = "rating_date_v3_${user.uid}"
         if (prefs.getString(doneKey, null) == today.toString()) return
 
         try {
@@ -43,9 +44,16 @@ class RatingRepository(context: Context) {
             // Judge only the days the account has existed, up to 30. The history
             // call includes today, so we ask for one extra day and drop it.
             val windowDays = minOf(RatingCalculator.WINDOW_DAYS, accountAgeDays)
-            val completedDaySteps = if (windowDays > 0) {
-                stepsRepository.getMyHistoryExtended(windowDays + 1).dropLast(1).map { it.steps }
+            val completedDays = if (windowDays > 0) {
+                stepsRepository.getMyHistoryExtended(windowDays + 1)
+                    .dropLast(1)
+                    .map { it.date to it.steps }
             } else emptyList()
+
+            // Each past day is judged by the goal the student had on that day.
+            val profile = userRepository.getUserProfile()
+            val currentGoal = profile?.dailyGoal ?: MIN_DAILY_GOAL
+            val goalHistory = profile?.goalHistory ?: emptyMap()
 
             val placements = leagueRepository.getMyPlacements()
             val leagueWeeks = LeagueWeek.finalWeeks(today)
@@ -54,7 +62,8 @@ class RatingRepository(context: Context) {
 
             val result = RatingCalculator.calculate(
                 accountAgeDays = accountAgeDays,
-                completedDaySteps = completedDaySteps,
+                completedDays = completedDays,
+                goalFor = { date -> GoalHistory.goalFor(date, goalHistory, currentGoal) },
                 placements = placements,
                 leagueWeeks = leagueWeeks
             )

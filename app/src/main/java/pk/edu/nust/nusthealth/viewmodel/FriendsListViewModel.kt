@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import pk.edu.nust.nusthealth.data.remote.FriendsRepository
 import pk.edu.nust.nusthealth.model.FriendProfile
+import pk.edu.nust.nusthealth.util.safely
 
 class FriendsListViewModel : ViewModel() {
 
@@ -26,7 +27,9 @@ class FriendsListViewModel : ViewModel() {
     fun load() {
         isLoading = true
         viewModelScope.launch {
-            friends = friendsRepository.getMyFriendsWithStats()
+            // On failure (e.g. offline, friends never loaded here) keep the
+            // previous list instead of crashing or wiping it.
+            friends = safely { friendsRepository.getMyFriendsWithStats() } ?: friends
             isLoading = false
         }
     }

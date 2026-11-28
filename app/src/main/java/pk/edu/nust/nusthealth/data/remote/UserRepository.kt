@@ -2,8 +2,11 @@ package pk.edu.nust.nusthealth.data.remote
 
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
+import pk.edu.nust.nusthealth.util.GoalHistory
+import java.time.LocalDate
 import kotlin.random.Random
 
 /** Daily goal limits. The same numbers are enforced by the Firestore rules. */
@@ -17,7 +20,8 @@ data class UserProfile(
     val weightKg: Int,
     val dailyGoal: Int,
     val friendCode: String,
-    val friendCount: Int = 0
+    val friendCount: Int = 0,
+    val goalHistory: Map<String, Int> = emptyMap()
 )
 
 /** The student's PRIVATE data: readable only by the student. */
@@ -38,7 +42,14 @@ class UserRepository {
             .coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)
         val friendCode = doc.getString("friendCode") ?: ""
         val friendCount = (doc.get("friends") as? List<*>)?.size ?: 0
-        return UserProfile(name, department, height, weight, goal, friendCode, friendCount)
+        val goalHistory = (doc.get("goalHistory") as? Map<*, *>)
+            ?.mapNotNull { (key, value) ->
+                val date = key as? String ?: return@mapNotNull null
+                val goalValue = (value as? Number)?.toInt() ?: return@mapNotNull null
+                date to goalValue
+            }
+            ?.toMap() ?: emptyMap()
+        return UserProfile(name, department, height, weight, goal, friendCode, friendCount, goalHistory)
     }
 
     suspend fun setUserProfile(displayName: String, department: String, heightCm: Int, weightKg: Int) {
@@ -71,12 +82,32 @@ class UserRepository {
         batch.commit().await()
     }
 
+    /**
+     * Saves a new daily goal AND records when it took effect, so earlier days
+     * keep being judged by the goal the student had then. The first time a
+     * goal is changed, the old goal is also saved as the baseline.
+     */
     suspend fun updateDailyGoal(newGoal: Int) {
         val user = auth.currentUser ?: throw IllegalStateException("No signed-in user")
-        firestore.collection("users")
-            .document(user.uid)
-            .update("dailyGoal", newGoal.coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL))
-            .await()
+        val ref = firestore.collection("users").document(user.uid)
+        val clamped = newGoal.coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)
+
+        val doc = ref.get().await()
+        val oldGoal = (doc.getLong("dailyGoal")?.toInt() ?: MIN_DAILY_GOAL)
+            .coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)
+        val hasHistory = (doc.get("goalHistory") as? Map<*, *>)?.isNotEmpty() == true
+
+        // Field/value pairs after the first one. FieldPath.of() keeps the
+        // dashes in date keys from being misread as part of a path.
+        val more = mutableListOf<Any>(
+            FieldPath.of("goalHistory", LocalDate.now().toString()), clamped
+        )
+        if (!hasHistory) {
+            more.add(FieldPath.of("goalHistory", GoalHistory.BASELINE_KEY))
+            more.add(oldGoal)
+        }
+
+        ref.update(FieldPath.of("dailyGoal"), clamped, *more.toTypedArray()).await()
     }
 
     /** 6-character code, e.g. "A3F9K2". Excludes look-alike characters (0/O, 1/I). */

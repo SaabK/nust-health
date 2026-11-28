@@ -17,6 +17,7 @@ import pk.edu.nust.nusthealth.util.AchievementCalculator
 import pk.edu.nust.nusthealth.util.DistanceCalculator
 import pk.edu.nust.nusthealth.util.LeagueProgress
 import pk.edu.nust.nusthealth.util.LevelCalculator
+import pk.edu.nust.nusthealth.util.safely
 
 class AchievementsViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -47,15 +48,15 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
     fun load() {
         isLoading = true
         viewModelScope.launch {
-            lifetimeSteps = stepsRepository.getMyLifetimeSteps()
+            // Each piece loads on its own, so offline gaps don't crash the screen.
+            lifetimeSteps = safely { stepsRepository.getMyLifetimeSteps() } ?: 0L
 
-            val heightCm = userRepository.getUserProfile()?.heightCm ?: 170
+            val heightCm = safely { userRepository.getUserProfile() }?.heightCm ?: 170
             funStatistics = generateFunStatistics(
                 DistanceCalculator.calculateDistanceKm(lifetimeSteps, heightCm)
             )
 
-            // If this fails (e.g. offline) the rest of the screen still shows.
-            placements = try { leagueRepository.getMyPlacements() } catch (e: Exception) { emptyList() }
+            placements = safely { leagueRepository.getMyPlacements() } ?: emptyList()
             progress = AchievementCalculator.evaluate(placements)
 
             isLoading = false

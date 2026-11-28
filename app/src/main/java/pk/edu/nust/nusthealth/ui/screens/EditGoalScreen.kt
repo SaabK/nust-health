@@ -11,11 +11,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import pk.edu.nust.nusthealth.data.remote.MAX_DAILY_GOAL
 import pk.edu.nust.nusthealth.data.remote.MIN_DAILY_GOAL
 import pk.edu.nust.nusthealth.util.NumberFormatter
+import pk.edu.nust.nusthealth.util.RatingCalculator
 import pk.edu.nust.nusthealth.viewmodel.EditGoalViewModel
 import pk.edu.nust.nusthealth.viewmodel.GOAL_STEP
 
@@ -30,6 +32,11 @@ fun EditGoalScreen(
         }
         return
     }
+
+    // How much a day at this goal is worth toward the Walker Rating.
+    val goalValuePercent = ((viewModel.goal.toFloat() / RatingCalculator.GOAL_CREDIT_CAP) * 100)
+        .toInt()
+        .coerceAtMost(100)
 
     Column(
         modifier = Modifier
@@ -106,16 +113,42 @@ fun EditGoalScreen(
             )
         }
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Live payoff line: updates as the slider moves.
+        Text(
+            if (goalValuePercent >= 100) {
+                "Each day you reach this goal earns full credit toward your Walker Rating."
+            } else {
+                "Each day you reach this goal earns $goalValuePercent% credit toward your " +
+                        "Walker Rating. A ${NumberFormatter.formatWithCommas(RatingCalculator.GOAL_CREDIT_CAP.toLong())} goal earns 100%."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center
+        )
+
         Spacer(modifier = Modifier.height(24.dp))
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Before you change it", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "Your streak counts the days you reached your goal, and past days are measured " +
-                            "against your current goal too. Raising it makes streaks harder, so a long " +
-                            "streak can shrink. The goal can't go below ${NumberFormatter.formatWithCommas(MIN_DAILY_GOAL.toLong())}.",
+                    "A higher goal is worth more. Your Walker Rating, the ★ badge next to your " +
+                            "name on the leaderboard, gives credit for every day you reach your goal, " +
+                            "and bigger goals earn more credit per day. The credit only counts on days " +
+                            "you actually reach the goal, so pick one you can hit.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "Raising your goal never hurts your past: your streak and rating judge each " +
+                            "earlier day by the goal you had on that day. Your goal can be set " +
+                            "between ${NumberFormatter.formatWithCommas(MIN_DAILY_GOAL.toLong())} and " +
+                            "${NumberFormatter.formatWithCommas(MAX_DAILY_GOAL.toLong())}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -1,77 +1,84 @@
 package pk.edu.nust.nusthealth.data.remote
 
-import com.google.firebase.auth.ActionCodeSettings
+import android.content.Context
+import android.util.Log
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 
-/**
- * Handles all NUST email-link authentication logic.
- *
- * Flow:
- * 1. Student types their NUST email.
- * 2. We validate the domain locally (no network call if invalid).
- * 3. If valid, we ask Firebase to send a sign-in link to that email.
- * 4. Student taps the link -> app opens via the intent-filter (Step 7) -> sign-in completes.
- */
+/** What happened when the student tried to sign in. */
+sealed interface SignInResult {
+    object Success : SignInResult
+    /** The student closed the account chooser. Not an error. */
+    object Cancelled : SignInResult
+    class Error(val message: String) : SignInResult
+}
+
 class AuthRepository {
 
     private val firebaseAuth = FirebaseAuth.getInstance()
 
-    // The only two domains NUST students/staff are allowed to sign in with.
-    // Kept as a list so adding a future domain (e.g. a new school's subdomain)
-    // is a one-line change, not a logic change.
-    private val allowedDomains = listOf(
-        "student.nust.edu.pk",
-        "nust.edu.pk",
-        "gmail.com"
-    )
-
     /**
-     * Checks whether [email] ends with one of our allowed NUST domains.
-     * This runs BEFORE any Firebase call — invalid emails never leave the device.
+     * Shows Google's account chooser, then signs in to Firebase with the
+     * chosen account. [activityContext] must be an Activity (Credential
+     * Manager draws its sheet on top of it); [serverClientId] is the web
+     * client ID from google-services.json.
      */
-    fun isNustEmail(email: String): Boolean {
-        val normalized = email.trim().lowercase()
-        return allowedDomains.any { domain ->
-            normalized.endsWith("@$domain")
+    suspend fun signInWithGoogle(activityContext: Context, serverClientId: String): SignInResult {
+        return try {
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(GetSignInWithGoogleOption.Builder(serverClientId).build())
+                .build()
+
+            val response = CredentialManager.create(activityContext)
+                .getCredential(activityContext, request)
+
+            val credential = response.credential
+            if (credential is CustomCredential &&
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val googleToken = GoogleIdTokenCredential.createFrom(credential.data)
+                val firebaseCredential = GoogleAuthProvider.getCredential(googleToken.idToken, null)
+                firebaseAuth.signInWithCredential(firebaseCredential).await()
+                SignInResult.Success
+            } else {
+                Log.w(TAG, "Unexpected credential type: ${credential.type}")
+                SignInResult.Error("Google sign-in didn't complete. Please try again.")
+            }
+        } catch (e: GetCredentialCancellationException) {
+            SignInResult.Cancelled
+        } catch (e: NoCredentialException) {
+            // Also what Android reports when the SHA-1 or web client ID is
+            // misconfigured, so the details go to Logcat for debugging.
+            Log.w(TAG, "No credential available", e)
+            SignInResult.Error(
+                "Couldn't find a Google account to use. Make sure a Google account is added " +
+                        "on this phone, then try again."
+            )
+        } catch (e: GetCredentialException) {
+            Log.w(TAG, "Credential Manager failed", e)
+            SignInResult.Error("Google sign-in didn't complete. Please try again.")
+        } catch (e: CancellationException) {
+            throw e // the screen was closed mid-sign-in; let that propagate
+        } catch (e: FirebaseNetworkException) {
+            SignInResult.Error("No internet connection. Check your connection and try again.")
+        } catch (e: Exception) {
+            Log.w(TAG, "Sign-in failed", e)
+            SignInResult.Error("Sign-in failed. Please try again.")
         }
     }
 
-    /**
-     * Sends a passwordless sign-in link to [email].
-     * Assumes [email] has already passed isNustEmail() -- callers must check first.
-     *
-     * onSuccess / onFailure are simple callbacks for now; we'll wire these into
-     * proper UI state (loading/error/success) once the ViewModel exists.
-     */
-    fun sendSignInLink(
-        email: String,
-        onSuccess: () -> Unit,
-        onFailure: (Exception) -> Unit
-    ) {
-        // ActionCodeSettings tells Firebase how to build the link and how
-        // it should behave when opened -- critically, that it must complete
-        // sign-in INSIDE our app, not in a browser.
-        val actionCodeSettings = ActionCodeSettings.newBuilder()
-            .setUrl("https://nust-health.firebaseapp.com/finishSignIn") // must be on our authorized Hosting domain
-            .setHandleCodeInApp(true) // required for mobile app sign-in completion
-            .setAndroidPackageName(
-                "pk.edu.nust.nusthealth",
-                true,  // installIfNotAvailable
-                null   // minimumVersion (none required)
-            )
-            .build()
-
-        firebaseAuth.sendSignInLinkToEmail(email, actionCodeSettings)
-            .addOnSuccessListener { onSuccess() }
-            .addOnFailureListener { exception -> onFailure(exception) }
-    }
-
-    /**
-     * Checks if a given deep-link URI (from the intent-filter in Step 7)
-     * is actually a valid Firebase sign-in link. We'll use this in MainActivity
-     * later to decide whether an incoming link should trigger sign-in completion.
-     */
-    fun isSignInLink(link: String): Boolean {
-        return firebaseAuth.isSignInWithEmailLink(link)
+    private companion object {
+        const val TAG = "AuthRepository"
     }
 }
