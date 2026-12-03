@@ -12,15 +12,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import pk.edu.nust.nusthealth.data.remote.LastWeekResult
 import pk.edu.nust.nusthealth.data.remote.RatingBadge
+import pk.edu.nust.nusthealth.data.remote.UserTag
 import pk.edu.nust.nusthealth.model.LeaderboardEntry
 import pk.edu.nust.nusthealth.ui.components.Avatar
+import pk.edu.nust.nusthealth.ui.components.NameWithTag
 import pk.edu.nust.nusthealth.ui.components.RatingChip
 import pk.edu.nust.nusthealth.ui.components.rememberRatings
+import pk.edu.nust.nusthealth.ui.components.rememberTags
 import pk.edu.nust.nusthealth.ui.components.rememberThumbnails
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.ALL_DEPARTMENTS
@@ -45,8 +47,8 @@ fun LeaderboardScreen(
     val departmentOptions = listOf(ALL_DEPARTMENTS) + NUST_DEPARTMENTS
     val isLeague = viewModel.selectedPeriod == LeaderboardPeriod.LEAGUE
 
-    // Photos and ratings for the top 100 rows plus last week's podium. Rows
-    // beyond that show an initial letter and no badge, which keeps the number
+    // Photos, ratings and tags for the top 100 rows plus last week's podium. Rows
+    // beyond that show an initial letter and no badges, which keeps the number
     // of downloads bounded.
     val visibleUids = remember(viewModel.entries, viewModel.lastWeek) {
         (viewModel.entries.take(100).map { it.uid } +
@@ -54,6 +56,7 @@ fun LeaderboardScreen(
     }
     val photos = rememberThumbnails(visibleUids)
     val ratings = rememberRatings(visibleUids)
+    val tags = rememberTags(visibleUids)
 
     Column(modifier = Modifier.fillMaxSize()) {
 
@@ -136,7 +139,7 @@ fun LeaderboardScreen(
                                 )
                             }
                             viewModel.lastWeek?.takeIf { it.podium.isNotEmpty() }?.let { result ->
-                                item { LastWeekCard(result, photos, ratings, onStudentClick) }
+                                item { LastWeekCard(result, photos, ratings, tags, onStudentClick) }
                             }
                             item {
                                 Text(
@@ -165,6 +168,7 @@ fun LeaderboardScreen(
                                     isMe = entry.uid == viewModel.myUid,
                                     photo = photos[entry.uid],
                                     rating = ratings[entry.uid]?.score,
+                                    tag = tags[entry.uid],
                                     onClick = { onStudentClick(entry.uid) }
                                 )
                             }
@@ -213,6 +217,7 @@ private fun LastWeekCard(
     result: LastWeekResult,
     photos: Map<String, ByteArray?>,
     ratings: Map<String, RatingBadge>,
+    tags: Map<String, UserTag?>,
     onStudentClick: (String) -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -244,11 +249,10 @@ private fun LastWeekCard(
                     Text(rankLabel(index + 1), modifier = Modifier.width(40.dp))
                     Avatar(photoBytes = photos[entry.uid], name = entry.displayName, size = 36.dp)
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        entry.displayName,
+                    NameWithTag(
+                        text = entry.displayName,
+                        tag = tags[entry.uid],
                         style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     ratings[entry.uid]?.score?.let { score ->
@@ -273,6 +277,7 @@ private fun LeaderboardRow(
     isMe: Boolean,
     photo: ByteArray?,
     rating: Double?,
+    tag: UserTag?,
     onClick: () -> Unit
 ) {
     Card(
@@ -297,11 +302,10 @@ private fun LeaderboardRow(
             Avatar(photoBytes = photo, name = entry.displayName, size = 40.dp)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                NameWithTag(
                     text = if (isMe) "${entry.displayName} (you)" else entry.displayName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    tag = tag,
+                    style = MaterialTheme.typography.bodyLarge
                 )
                 // Second line: rating badge, then department. Skipped when both are empty.
                 if (rating != null || entry.department.isNotBlank()) {

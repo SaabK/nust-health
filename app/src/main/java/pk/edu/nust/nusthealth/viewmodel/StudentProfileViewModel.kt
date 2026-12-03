@@ -25,7 +25,7 @@ class StudentProfileViewModel(
     savedStateHandle: SavedStateHandle
 ) : AndroidViewModel(application) {
 
-    private val uid: String = savedStateHandle.get<String>("uid") ?: ""
+    val uid: String = savedStateHandle.get<String>("uid") ?: ""
 
     private val profileRepository = ProfileRepository(application)
     private val statsRepository = StudentStatsRepository()

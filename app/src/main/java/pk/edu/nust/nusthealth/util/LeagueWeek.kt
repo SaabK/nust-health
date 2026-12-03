@@ -17,7 +17,7 @@ object LeagueWeek {
      * The Monday the league officially begins. Weeks before this never get
      * results. Set this to your real launch Monday before shipping.
      */
-    val LEAGUE_START: LocalDate = LocalDate.of(2026, 10, 26)
+    val LEAGUE_START: LocalDate = LocalDate.of(2026, 12, 7)
 
     /** Days after Sunday during which a finished week is still provisional. */
     private const val GRACE_DAYS = 2

@@ -14,18 +14,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import pk.edu.nust.nusthealth.data.remote.UserRepository
+import pk.edu.nust.nusthealth.data.remote.UserTag
 import pk.edu.nust.nusthealth.model.FriendProfile
 import pk.edu.nust.nusthealth.ui.components.Avatar
+import pk.edu.nust.nusthealth.ui.components.NameWithTag
+import pk.edu.nust.nusthealth.ui.components.rememberTags
 import pk.edu.nust.nusthealth.ui.components.rememberThumbnails
 import pk.edu.nust.nusthealth.util.NumberFormatter
+import pk.edu.nust.nusthealth.util.safely
 import pk.edu.nust.nusthealth.viewmodel.FriendsListViewModel
 import pk.edu.nust.nusthealth.viewmodel.FriendsViewModel
-import pk.edu.nust.nusthealth.util.safely
-
 
 @Composable
 fun FriendsScreen(
@@ -39,7 +40,9 @@ fun FriendsScreen(
         myFriendCode = safely { UserRepository().getUserProfile() }?.friendCode ?: ""
     }
 
-    val photos = rememberThumbnails(listViewModel.friends.map { it.uid })
+    val friendUids = listViewModel.friends.map { it.uid }
+    val photos = rememberThumbnails(friendUids)
+    val tags = rememberTags(friendUids)
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         item {
@@ -114,6 +117,7 @@ fun FriendsScreen(
                 FriendCard(
                     friend = friend,
                     photo = photos[friend.uid],
+                    tag = tags[friend.uid],
                     onClick = { onStudentClick(friend.uid) }
                 )
             }
@@ -122,7 +126,7 @@ fun FriendsScreen(
 }
 
 @Composable
-private fun FriendCard(friend: FriendProfile, photo: ByteArray?, onClick: () -> Unit) {
+private fun FriendCard(friend: FriendProfile, photo: ByteArray?, tag: UserTag?, onClick: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(
             modifier = Modifier
@@ -136,17 +140,20 @@ private fun FriendCard(friend: FriendProfile, photo: ByteArray?, onClick: () -> 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        friend.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    NameWithTag(
+                        text = friend.displayName,
+                        tag = tag,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f)
                     )
-                    Text("Level ${friend.level}", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Level ${friend.level}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
                 }
                 Text(
                     friend.department,

@@ -16,6 +16,8 @@ import pk.edu.nust.nusthealth.model.WeeklyPlacement
 import pk.edu.nust.nusthealth.ui.components.Avatar
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.StudentProfileViewModel
+import pk.edu.nust.nusthealth.ui.components.TagChip
+import pk.edu.nust.nusthealth.ui.components.rememberTags
 
 private fun medal(rank: Int): String = when (rank) {
     1 -> "🥇"
@@ -61,6 +63,8 @@ fun StudentProfileScreen(
 
 @Composable
 private fun ProfileContent(viewModel: StudentProfileViewModel, profile: PublicProfile) {
+
+    val tag = rememberTags(listOf(viewModel.uid))[viewModel.uid]
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
 
         item {
@@ -71,6 +75,10 @@ private fun ProfileContent(viewModel: StudentProfileViewModel, profile: PublicPr
                 Avatar(photoBytes = profile.photo, name = profile.displayName, size = 112.dp)
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(profile.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (tag != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TagChip(tag)
+                }
                 if (profile.department.isNotBlank()) {
                     Text(
                         profile.department,

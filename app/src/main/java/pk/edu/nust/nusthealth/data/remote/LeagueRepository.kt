@@ -64,10 +64,12 @@ class LeagueRepository(context: Context) {
                     steps = (row["steps"] as? Number)?.toLong() ?: 0L
                 )
             }
-        } else {
+        } else if (LeagueWeek.isFinal(lastMonday, today)) {
             computeStandings(lastMonday).take(3).map {
                 LeaderboardEntry(uid = it.uid, displayName = it.displayName, department = "", steps = it.steps)
             }
+        } else {
+            emptyList() // Monday/Tuesday: skip the expensive live calculation
         }
 
         return LastWeekResult(

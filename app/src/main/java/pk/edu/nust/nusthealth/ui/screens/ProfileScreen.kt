@@ -22,6 +22,9 @@ import pk.edu.nust.nusthealth.util.LevelCalculator
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.util.StreakCalculator
 import pk.edu.nust.nusthealth.util.safely
+import pk.edu.nust.nusthealth.ui.components.BackgroundSyncCard
+import pk.edu.nust.nusthealth.ui.components.TagChip
+import pk.edu.nust.nusthealth.ui.components.rememberTags
 
 @Composable
 fun ProfileScreen(
@@ -36,6 +39,8 @@ fun ProfileScreen(
     val userRepository = remember { UserRepository() }
     val stepsRepository = remember { StepsRepository() }
     val profileRepository = remember { ProfileRepository(context.applicationContext) }
+    val myTags = rememberTags(listOfNotNull(auth.currentUser?.uid))
+    val myTag = myTags[auth.currentUser?.uid ?: ""]
 
     var displayName by remember { mutableStateOf("") }
     var department by remember { mutableStateOf("") }
@@ -81,12 +86,6 @@ fun ProfileScreen(
         val goalHistory = privateProfile?.goalHistory ?: emptyMap()
 
         lifetimeSteps = safely { stepsRepository.getMyLifetimeSteps() } ?: 0L
-        weeklySteps = safely {
-            stepsRepository.getWeeklyLeaderboard().find { it.uid == auth.currentUser?.uid }?.steps
-        } ?: 0L
-        monthlySteps = safely {
-            stepsRepository.getMonthlyLeaderboard().find { it.uid == auth.currentUser?.uid }?.steps
-        } ?: 0L
         todayRank = safely { stepsRepository.getMyTodayRank() }
 
         // Each day is judged by the goal the student had on that day.
@@ -97,6 +96,11 @@ fun ProfileScreen(
         currentStreak = streakResult.currentStreak
 
         heatmapEntries = safely { stepsRepository.getMyHistoryExtended(60) } ?: emptyList()
+
+        val monday = pk.edu.nust.nusthealth.util.LeagueWeek.mondayOf(java.time.LocalDate.now()).toString()
+        val firstOfMonth = java.time.LocalDate.now().withDayOfMonth(1).toString()
+        weeklySteps = heatmapEntries.filter { it.date >= monday }.sumOf { it.steps }
+        monthlySteps = heatmapEntries.filter { it.date >= firstOfMonth }.sumOf { it.steps }
 
         isLoading = false
     }
@@ -134,6 +138,10 @@ fun ProfileScreen(
                 Avatar(photoBytes = photoBytes, name = displayName, size = 96.dp)
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (myTag != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TagChip(myTag)
+                }
                 Text(
                     department,
                     style = MaterialTheme.typography.bodyMedium,
@@ -176,6 +184,11 @@ fun ProfileScreen(
                     CompactHeatmap(entries = heatmapEntries, dailyGoal = dailyGoal)
                 }
             }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(24.dp))
+            BackgroundSyncCard()
         }
 
         item {
