@@ -16,6 +16,7 @@ import pk.edu.nust.nusthealth.data.remote.UserRepository
 import pk.edu.nust.nusthealth.util.DistanceCalculator
 import pk.edu.nust.nusthealth.util.NotificationHelper
 import pk.edu.nust.nusthealth.util.safely
+import pk.edu.nust.nusthealth.util.MotivationNotifier
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -65,6 +66,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             dailyGoal = profile?.dailyGoal ?: dailyGoal
 
             todayDistanceKm = DistanceCalculator.calculateDistanceKm(steps, heightCm)
+            MotivationNotifier.rememberProgress(getApplication(), steps, dailyGoal)
 
             if (steps >= dailyGoal && !hasCelebratedThisSession) {
                 justReachedGoal = true

@@ -14,6 +14,10 @@ import pk.edu.nust.nusthealth.util.DistanceCalculator
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 
 class StepsRepository {
 
@@ -85,7 +89,7 @@ class StepsRepository {
         }
     }
 
-    suspend fun getTodayLeaderboard(): List<LeaderboardEntry> {
+    private suspend fun fetchTodayLeaderboard(): List<LeaderboardEntry> {
         val today = LocalDate.now().toString()
         val snapshot = firestore.collection("daily_steps")
             .whereEqualTo("date", today)
@@ -95,7 +99,7 @@ class StepsRepository {
         return snapshot.documents.mapNotNull { it.toObject(LeaderboardEntry::class.java) }
     }
 
-    suspend fun getWeeklyLeaderboard(): List<LeaderboardEntry> {
+    private suspend fun fetchWeeklyLeaderboard(): List<LeaderboardEntry> {
         val today = LocalDate.now()
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val dates = generateSequence(monday) { it.plusDays(1) }
@@ -105,7 +109,7 @@ class StepsRepository {
         return fetchAndSummarizeByDates(dates)
     }
 
-    suspend fun getMonthlyLeaderboard(): List<LeaderboardEntry> {
+    private suspend fun fetchMonthlyLeaderboard(): List<LeaderboardEntry> {
         val today = LocalDate.now()
         val firstOfMonth = today.withDayOfMonth(1)
         val dates = generateSequence(firstOfMonth) { it.plusDays(1) }
@@ -122,7 +126,7 @@ class StepsRepository {
         }
     }
 
-    suspend fun getAllTimeLeaderboard(): List<LeaderboardEntry> {
+    private suspend fun fetchAllTimeLeaderboard(): List<LeaderboardEntry> {
         val snapshot = firestore.collection("daily_steps").get().await()
         val entries = snapshot.documents.mapNotNull { it.toObject(LeaderboardEntry::class.java) }
         return summarize(entries)
@@ -273,5 +277,105 @@ class StepsRepository {
                 )
             }
             .sortedByDescending { it.steps }
+    }
+
+    // ---- Shared leaderboard copies (Step 69) ----
+
+    suspend fun getTodayLeaderboard(): List<LeaderboardEntry> =
+        sharedBoard("today_${LocalDate.now()}", TODAY_TTL_MS) { fetchTodayLeaderboard() }
+
+    suspend fun getWeeklyLeaderboard(): List<LeaderboardEntry> {
+        val monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        return sharedBoard("week_$monday", WEEK_TTL_MS) { fetchWeeklyLeaderboard() }
+    }
+
+    suspend fun getMonthlyLeaderboard(): List<LeaderboardEntry> =
+        sharedBoard("month_${LocalDate.now().withDayOfMonth(1)}", MONTH_TTL_MS) { fetchMonthlyLeaderboard() }
+
+    suspend fun getAllTimeLeaderboard(): List<LeaderboardEntry> =
+        sharedBoard("alltime", ALL_TIME_TTL_MS) { fetchAllTimeLeaderboard() }
+
+    /**
+     * Returns a leaderboard from the cheapest place that has a fresh copy:
+     * 1. this phone's memory (free), 2. the shared copy in Firestore (one read,
+     * the same for everyone), 3. calculated from scratch, then shared so the
+     * next student doesn't have to repeat the work.
+     * If the calculation fails (e.g. offline), an old shared copy is used instead of an error.
+     */
+    private suspend fun sharedBoard(
+        key: String,
+        ttlMs: Long,
+        calculate: suspend () -> List<LeaderboardEntry>
+    ): List<LeaderboardEntry> {
+        val now = System.currentTimeMillis()
+
+        memory[key]?.let { if (now - it.savedAt < minOf(ttlMs, MEMORY_TTL_MS)) return it.entries }
+
+        val ref = firestore.collection("leaderboard_cache").document(key)
+        val shared: DocumentSnapshot? = try {
+            ref.get().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+
+        val sharedEntries = if (shared != null && shared.exists()) readEntries(shared) else null
+        val sharedAt = shared?.getTimestamp("computedAt")?.toDate()?.time ?: 0L
+        if (sharedEntries != null && now - sharedAt < ttlMs) {
+            memory[key] = MemoryBoard(sharedEntries, now)
+            return sharedEntries
+        }
+
+        val fresh = try {
+            calculate()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return sharedEntries ?: throw e
+        }
+
+        memory[key] = MemoryBoard(fresh, now)
+        // Not awaited: sharing is a favor to other students and must never slow this screen down.
+        ref.set(
+            hashMapOf(
+                "computedAt" to FieldValue.serverTimestamp(),
+                "entries" to fresh.take(MAX_SHARED_ENTRIES).map {
+                    hashMapOf(
+                        "uid" to it.uid,
+                        "displayName" to it.displayName,
+                        "department" to it.department,
+                        "steps" to it.steps
+                    )
+                }
+            )
+        ).addOnFailureListener { e -> Log.w("StepsRepository", "Shared leaderboard copy wasn't saved", e) }
+
+        return fresh
+    }
+
+    private fun readEntries(doc: DocumentSnapshot): List<LeaderboardEntry> {
+        @Suppress("UNCHECKED_CAST")
+        val rows = doc.get("entries") as? List<Map<String, Any>> ?: return emptyList()
+        return rows.map { row ->
+            LeaderboardEntry(
+                uid = row["uid"] as? String ?: "",
+                displayName = row["displayName"] as? String ?: "",
+                department = row["department"] as? String ?: "",
+                steps = (row["steps"] as? Number)?.toLong() ?: 0L
+            )
+        }
+    }
+
+    private class MemoryBoard(val entries: List<LeaderboardEntry>, val savedAt: Long)
+
+    companion object {
+        private val memory = ConcurrentHashMap<String, MemoryBoard>()
+        private const val MEMORY_TTL_MS = 2L * 60 * 1000
+        private const val MAX_SHARED_ENTRIES = 300
+        private const val TODAY_TTL_MS = 10L * 60 * 1000
+        private const val WEEK_TTL_MS = 15L * 60 * 1000
+        private const val MONTH_TTL_MS = 60L * 60 * 1000
+        private const val ALL_TIME_TTL_MS = 12L * 60 * 60 * 1000
     }
 }

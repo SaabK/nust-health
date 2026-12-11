@@ -35,6 +35,7 @@ import pk.edu.nust.nusthealth.ui.theme.NUSTHealthTheme
 import pk.edu.nust.nusthealth.util.FirestoreNetworkMonitor
 import pk.edu.nust.nusthealth.util.NotificationHelper
 import pk.edu.nust.nusthealth.work.StepSyncScheduler
+import pk.edu.nust.nusthealth.work.MotivationScheduler
 
 class MainActivity : ComponentActivity() {
 
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
         FirestoreNetworkMonitor.start(this)
 
         NotificationHelper.createNotificationChannel(this)
+        MotivationScheduler.schedule(this)
 
         // Makes sure the repeating background sync exists. Safe to call every launch.
         StepSyncScheduler.schedule(this)

@@ -25,6 +25,7 @@ import pk.edu.nust.nusthealth.util.safely
 import pk.edu.nust.nusthealth.ui.components.BackgroundSyncCard
 import pk.edu.nust.nusthealth.ui.components.TagChip
 import pk.edu.nust.nusthealth.ui.components.rememberTags
+import pk.edu.nust.nusthealth.ui.components.MotivationToggleCard
 
 @Composable
 fun ProfileScreen(
@@ -192,6 +193,11 @@ fun ProfileScreen(
         }
 
         item {
+            Spacer(modifier = Modifier.height(12.dp))
+            MotivationToggleCard()
+        }
+
+        item {
             Spacer(modifier = Modifier.height(24.dp))
             Button(onClick = onViewAchievements, modifier = Modifier.fillMaxWidth()) {
                 Text("View Achievements")
@@ -215,6 +221,8 @@ fun ProfileScreen(
                 Text("Sign Out")
             }
         }
+
+
     }
 }
 

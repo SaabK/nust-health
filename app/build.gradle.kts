@@ -71,4 +71,5 @@ dependencies {
 
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+
 }

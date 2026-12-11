@@ -19,8 +19,7 @@ import java.time.temporal.ChronoUnit
 enum class LeaderboardPeriod(val label: String) {
     LEAGUE("League"),
     TODAY("Today"),
-    MONTH("This Month"),
-    ALL_TIME("All-Time")
+    MONTH("This Month")
 }
 
 const val ALL_DEPARTMENTS = "All Departments"
@@ -94,9 +93,6 @@ class LeaderboardViewModel(application: Application) : AndroidViewModel(applicat
                     LeaderboardPeriod.MONTH ->
                         if (allDepartments) stepsRepository.getMonthlyLeaderboard()
                         else stepsRepository.getMonthlyLeaderboardByDepartment(selectedDepartment)
-                    LeaderboardPeriod.ALL_TIME ->
-                        if (allDepartments) stepsRepository.getAllTimeLeaderboard()
-                        else stepsRepository.getAllTimeLeaderboardByDepartment(selectedDepartment)
                 }
             } catch (exception: Exception) {
                 errorMessage = "Couldn't load the leaderboard. Please try again."
