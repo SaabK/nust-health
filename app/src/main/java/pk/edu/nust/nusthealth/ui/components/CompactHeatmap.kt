@@ -3,9 +3,6 @@ package pk.edu.nust.nusthealth.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -16,6 +13,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -24,9 +24,13 @@ import pk.edu.nust.nusthealth.util.DateFormatter
 import pk.edu.nust.nusthealth.util.NumberFormatter
 
 private const val COLUMNS = 15 // 60 days / 15 columns = exactly 4 rows, no partial row
-private val CELL_SIZE = 18.dp
 private val CELL_SPACING = 3.dp
 
+/**
+ * 60-day activity grid. Built from plain Rows instead of a LazyVerticalGrid:
+ * a lazy grid inside a scrolling screen is expensive to rebuild every time it
+ * scrolls into view, and 60 cells are cheap to draw directly.
+ */
 @Composable
 fun CompactHeatmap(
     entries: List<HistoryEntry>,
@@ -34,11 +38,14 @@ fun CompactHeatmap(
     modifier: Modifier = Modifier
 ) {
     var selectedEntry by remember { mutableStateOf<HistoryEntry?>(null) }
+    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
+    val fullColor = MaterialTheme.colorScheme.primary
 
-    // Exact height for 4 rows -- no guessing, no cutoff, regardless of
-    // screen width (columns are Fixed, so row count is always 60/15=4).
-    val rows = 4
-    val gridHeight = (CELL_SIZE * rows) + (CELL_SPACING * (rows - 1))
+    fun colorFor(steps: Long): Color {
+        if (steps == 0L) return emptyColor
+        val intensity = if (dailyGoal > 0) (steps.toFloat() / dailyGoal).coerceIn(0f, 1f) else 0f
+        return fullColor.copy(alpha = 0.22f + intensity * 0.78f)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -48,33 +55,29 @@ fun CompactHeatmap(
         )
         Spacer(modifier = Modifier.height(10.dp))
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(COLUMNS),
-            verticalArrangement = Arrangement.spacedBy(CELL_SPACING),
-            horizontalArrangement = Arrangement.spacedBy(CELL_SPACING),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(gridHeight),
-            userScrollEnabled = false
-        ) {
-            items(entries) { entry ->
-                val intensity = if (dailyGoal > 0)
-                    (entry.steps.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
-                else 0f
-
-                val cellColor = if (entry.steps == 0L) {
-                    MaterialTheme.colorScheme.surfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f + intensity * 0.78f)
+        Column(verticalArrangement = Arrangement.spacedBy(CELL_SPACING)) {
+            entries.chunked(COLUMNS).forEach { rowEntries ->
+                Row(horizontalArrangement = Arrangement.spacedBy(CELL_SPACING)) {
+                    rowEntries.forEach { entry ->
+                        // weight + aspectRatio: square cells that always fit the card width.
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(colorFor(entry.steps))
+                                .clickable(onClickLabel = "Show details") { selectedEntry = entry }
+                                .semantics {
+                                    contentDescription = "${DateFormatter.formatWithOrdinal(entry.date)}: " +
+                                            "${NumberFormatter.formatWithCommas(entry.steps)} steps"
+                                }
+                        )
+                    }
+                    // Keeps a short last row the same cell size as the others.
+                    repeat(COLUMNS - rowEntries.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(CELL_SIZE)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(cellColor)
-                        .clickable { selectedEntry = entry }
-                )
             }
         }
 
@@ -82,15 +85,15 @@ fun CompactHeatmap(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Less", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.width(4.dp))
-            listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { alpha ->
+            listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { level ->
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 1.5.dp)
                         .size(10.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(
-                            if (alpha == 0f) MaterialTheme.colorScheme.surfaceVariant
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f + alpha * 0.78f)
+                            if (level == 0f) emptyColor
+                            else fullColor.copy(alpha = 0.22f + level * 0.78f)
                         )
                 )
             }

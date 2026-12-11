@@ -2,12 +2,15 @@ package pk.edu.nust.nusthealth.util
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import pk.edu.nust.nusthealth.MainActivity
 import pk.edu.nust.nusthealth.R
 import java.time.LocalTime
 
@@ -67,10 +70,22 @@ object NotificationHelper {
         val lastShownDate = prefs.getString("evening_nudge_date", null)
         if (lastShownDate == today) return // already shown today, don't spam
 
+        // Tapping the notification opens the app.
+        val openApp = PendingIntent.getActivity(
+            context,
+            1,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info) // placeholder icon, see note below
+            .setSmallIcon(R.drawable.ic_stat_walk)
+            .setColor(ContextCompat.getColor(context, R.color.nust_navy))
             .setContentTitle("Almost there!")
-            .setContentText("You're only $stepsRemaining steps away from today's goal.")
+            .setContentText("You're only ${NumberFormatter.formatWithCommas(stepsRemaining)} steps away from today's goal.")
+            .setContentIntent(openApp)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .build()

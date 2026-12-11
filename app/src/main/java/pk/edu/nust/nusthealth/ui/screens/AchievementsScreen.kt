@@ -17,6 +17,10 @@ import pk.edu.nust.nusthealth.model.WeeklyPlacement
 import pk.edu.nust.nusthealth.util.LeagueProgress
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.AchievementsViewModel
+import androidx.compose.material.icons.filled.EmojiEvents
+import pk.edu.nust.nusthealth.ui.components.EmptyState
+import pk.edu.nust.nusthealth.ui.components.ErrorState
+import pk.edu.nust.nusthealth.ui.components.LoadingState
 
 private fun placementLabel(rank: Int): String = when (rank) {
     1 -> "🥇"
@@ -32,9 +36,16 @@ fun AchievementsScreen(
     viewModel: AchievementsViewModel = viewModel()
 ) {
     if (viewModel.isLoading) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
+        LoadingState(Modifier.fillMaxSize())
+        return
+    }
+
+    if (viewModel.loadFailed) {
+        ErrorState(
+            message = "Couldn't load your achievements. Check your connection and try again.",
+            onRetry = viewModel::load,
+            modifier = Modifier.fillMaxSize()
+        )
         return
     }
 
@@ -118,10 +129,11 @@ fun AchievementsScreen(
         }
         if (viewModel.placements.isEmpty()) {
             item {
-                Text(
-                    "No league finishes yet. Finish a week in the top 10 to start your trophy cabinet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                EmptyState(
+                    icon = Icons.Filled.EmojiEvents,
+                    title = "Your trophy cabinet is empty",
+                    message = "Finish a weekly league in the top 10 and your first trophy lands here.",
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         } else {

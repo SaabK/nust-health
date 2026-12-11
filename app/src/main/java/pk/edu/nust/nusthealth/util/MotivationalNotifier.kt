@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import pk.edu.nust.nusthealth.MainActivity
+import pk.edu.nust.nusthealth.R
 import pk.edu.nust.nusthealth.data.health.HealthConnectRepository
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -115,8 +116,8 @@ object MotivationNotifier {
     // Never send before 9:00 or after 21:30, even if the system delays the job.
     private val SEND_WINDOW = LocalTime.of(9, 0)..LocalTime.of(21, 30)
 
-    // Placeholder icon. See the notes below for swapping in a proper one.
-    private val SMALL_ICON = android.R.drawable.ic_dialog_info
+    // White walking figure in res/drawable/ic_stat_walk.xml. Android tints it.
+    private val SMALL_ICON = R.drawable.ic_stat_walk
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -270,6 +271,7 @@ object MotivationNotifier {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(SMALL_ICON)
+            .setColor(ContextCompat.getColor(context, R.color.nust_navy))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

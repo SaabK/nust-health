@@ -15,6 +15,8 @@ import pk.edu.nust.nusthealth.ui.components.StepsLineChart
 import pk.edu.nust.nusthealth.util.DateFormatter
 import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.WeeklyReportViewModel
+import pk.edu.nust.nusthealth.ui.components.ErrorState
+import pk.edu.nust.nusthealth.ui.components.LoadingState
 
 private fun medal(rank: Int): String = when (rank) {
     1 -> "🥇"
@@ -28,9 +30,16 @@ fun WeeklyReportScreen(
     viewModel: WeeklyReportViewModel = viewModel()
 ) {
     if (viewModel.isLoading) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
+        LoadingState(Modifier.fillMaxSize(), message = "Putting your week together…")
+        return
+    }
+
+    if (viewModel.loadFailed) {
+        ErrorState(
+            message = "Couldn't load your weekly report. Check your connection and try again.",
+            onRetry = viewModel::load,
+            modifier = Modifier.fillMaxSize()
+        )
         return
     }
 

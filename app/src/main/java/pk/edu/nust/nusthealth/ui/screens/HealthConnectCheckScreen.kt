@@ -1,22 +1,33 @@
 package pk.edu.nust.nusthealth.ui.screens
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.viewmodel.compose.viewModel
+import pk.edu.nust.nusthealth.data.health.HealthConnectRepository
+import pk.edu.nust.nusthealth.ui.components.CenteredScrollColumn
+import pk.edu.nust.nusthealth.ui.components.LoadingState
 import pk.edu.nust.nusthealth.viewmodel.HealthConnectStatus
 import pk.edu.nust.nusthealth.viewmodel.HealthConnectViewModel
-import pk.edu.nust.nusthealth.data.health.HealthConnectRepository
+
+private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
 
 @Composable
 fun HealthConnectCheckScreen(
@@ -25,93 +36,136 @@ fun HealthConnectCheckScreen(
 ) {
     val context = LocalContext.current
 
-    // Health Connect provides its own Activity Result contract for
-    // requesting permissions -- this launcher opens Health Connect's
-    // dedicated permission UI and reports back which permissions were granted.
+    // Health Connect's own permission screen. It reports back which permissions
+    // were granted; the ViewModel then re-checks and moves on if all is well.
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
-    ) { grantedPermissions ->
-        android.util.Log.d("NUSTHealth", "Permission result received: $grantedPermissions")
+    ) {
         viewModel.onPermissionResultReceived()
     }
 
     when (viewModel.status) {
         HealthConnectStatus.CHECKING -> {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
+            LoadingState(Modifier.fillMaxSize())
         }
 
         HealthConnectStatus.NOT_INSTALLED -> {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Health Connect Required",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "NUST Health needs the Health Connect app to read your step count. Please install or update it to continue.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Button(onClick = {
-                        val uri = Uri.parse("market://details?id=com.google.android.apps.healthdata")
-                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    }) {
-                        Text("Install Health Connect")
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    TextButton(onClick = { viewModel.checkAvailability() }) {
-                        Text("I've installed it — check again")
-                    }
+            CenteredScrollColumn {
+                StepHeader(
+                    icon = Icons.Filled.Download,
+                    title = "Install Health Connect",
+                    message = "NUST Health reads your step count through Health Connect, Google's free " +
+                            "health data app. Install or update it, then come back here."
+                )
+                Spacer(modifier = Modifier.height(32.dp))
+                Button(
+                    onClick = {
+                        // Play Store app first; the web page if the Play Store isn't available.
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$HEALTH_CONNECT_PACKAGE"))
+                            )
+                        } catch (e: ActivityNotFoundException) {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://play.google.com/store/apps/details?id=$HEALTH_CONNECT_PACKAGE")
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    Text("Install Health Connect", style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(onClick = { viewModel.checkAvailability() }) {
+                    Text("I've installed it, check again")
                 }
             }
         }
 
         HealthConnectStatus.NEEDS_PERMISSION -> {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "One More Step",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "NUST Health needs permission to read your daily step count.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-//                    Button(onClick = {
-//                        permissionLauncher.launch(HealthConnectRepository.PERMISSIONS)
-//                    }) {
-//                        Text("Grant Permission")
-//                    }
-                    Button(onClick = {
-                        android.util.Log.d("NUSTHealth", "Grant Permission tapped, launching with permissions: ${HealthConnectRepository.PERMISSIONS}")
-                        permissionLauncher.launch(HealthConnectRepository.PERMISSIONS)
-                    }) {
-                        Text("Grant Permission")
+            CenteredScrollColumn {
+                StepHeader(
+                    icon = Icons.Filled.Favorite,
+                    title = "One more step",
+                    message = "Allow NUST Health to read your steps so it can track your goal and put you on the leaderboard."
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                        PromiseRow(Icons.Filled.Visibility, "We only read step counts", "No heart rate, sleep, location or anything else.")
+                        PromiseRow(Icons.Filled.Lock, "You stay in control", "Change this any time in Health Connect settings.")
                     }
+                }
+
+                Spacer(modifier = Modifier.height(32.dp))
+                Button(
+                    onClick = { permissionLauncher.launch(HealthConnectRepository.PERMISSIONS) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    Text("Allow step access", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
 
         HealthConnectStatus.READY -> {
             onReady()
+        }
+    }
+}
+
+@Composable
+private fun StepHeader(icon: ImageVector, title: String, message: String) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.size(72.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(40.dp)
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(16.dp))
+    Text(
+        text = title,
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center
+    )
+}
+
+@Composable
+private fun PromiseRow(icon: ImageVector, title: String, subtitle: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

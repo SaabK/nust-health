@@ -14,6 +14,11 @@ import pk.edu.nust.nusthealth.util.DateFormatter
 import pk.edu.nust.nusthealth.viewmodel.HistoryRange
 import pk.edu.nust.nusthealth.viewmodel.HistoryViewModel
 import pk.edu.nust.nusthealth.ui.components.StepsLineChart
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import pk.edu.nust.nusthealth.ui.components.EmptyState
+import pk.edu.nust.nusthealth.ui.components.ErrorState
+import pk.edu.nust.nusthealth.ui.components.LoadingState
 
 @Composable
 fun HistoryScreen(
@@ -37,14 +42,23 @@ fun HistoryScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 viewModel.isLoading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    LoadingState(Modifier.fillMaxSize())
                 }
 
                 viewModel.errorMessage != null -> {
-                    Text(
-                        viewModel.errorMessage ?: "",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.align(Alignment.Center)
+                    ErrorState(
+                        message = viewModel.errorMessage ?: "",
+                        onRetry = viewModel::loadHistory,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                viewModel.totalSteps() == 0L -> {
+                    EmptyState(
+                        icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+                        title = "No steps in this range yet",
+                        message = "Go for a walk, then open the Home tab. Your steps sync and show up here.",
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
 

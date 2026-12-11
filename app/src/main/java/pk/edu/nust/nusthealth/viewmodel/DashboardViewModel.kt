@@ -13,10 +13,14 @@ import pk.edu.nust.nusthealth.data.remote.ProfileRepository
 import pk.edu.nust.nusthealth.data.remote.RatingRepository
 import pk.edu.nust.nusthealth.data.remote.StepsRepository
 import pk.edu.nust.nusthealth.data.remote.UserRepository
+import pk.edu.nust.nusthealth.model.HistoryEntry
+import pk.edu.nust.nusthealth.util.CalorieCalculator
 import pk.edu.nust.nusthealth.util.DistanceCalculator
-import pk.edu.nust.nusthealth.util.NotificationHelper
-import pk.edu.nust.nusthealth.util.safely
+import pk.edu.nust.nusthealth.util.GoalHistory
 import pk.edu.nust.nusthealth.util.MotivationNotifier
+import pk.edu.nust.nusthealth.util.NotificationHelper
+import pk.edu.nust.nusthealth.util.StreakCalculator
+import pk.edu.nust.nusthealth.util.safely
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -33,7 +37,22 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     var todayDistanceKm by mutableStateOf(0.0)
         private set
 
+    var todayCalories by mutableStateOf(0.0)
+        private set
+
     var dailyGoal by mutableStateOf(10000)
+        private set
+
+    /** First part of the student's display name, for the greeting. Empty until loaded. */
+    var firstName by mutableStateOf("")
+        private set
+
+    /** Days in a row the goal was reached. null = still loading (or couldn't load). */
+    var currentStreak by mutableStateOf<Int?>(null)
+        private set
+
+    /** The last 7 days, oldest first, today last. Empty until loaded. */
+    var weekEntries by mutableStateOf<List<HistoryEntry>>(emptyList())
         private set
 
     var justReachedGoal by mutableStateOf(false)
@@ -58,14 +77,17 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             val steps = healthConnectRepository.readTodaySteps()
             todaySteps = steps
 
-            // The profile only supplies height and goal. If it can't be read
-            // (offline and never saved here), keep the last-known goal instead
-            // of failing the whole screen.
+            // The profile only supplies height, weight, name and goal. If it can't
+            // be read (offline and never saved here), keep the last-known values
+            // instead of failing the whole screen.
             val profile = safely { userRepository.getUserProfile() }
             val heightCm = profile?.heightCm ?: 170
+            val weightKg = profile?.weightKg ?: 65
             dailyGoal = profile?.dailyGoal ?: dailyGoal
+            firstName = profile?.displayName?.trim()?.substringBefore(" ") ?: firstName
 
             todayDistanceKm = DistanceCalculator.calculateDistanceKm(steps, heightCm)
+            todayCalories = CalorieCalculator.calculateCalories(steps, weightKg)
             MotivationNotifier.rememberProgress(getApplication(), steps, dailyGoal)
 
             if (steps >= dailyGoal && !hasCelebratedThisSession) {
@@ -84,6 +106,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             safely { stepsRepository.uploadTodaySteps(steps) }
             safely { stepsRepository.backfillRecentDays(healthConnectRepository) }
 
+            // After the upload and backfill, so the server's recent days are current.
+            loadRecentDays(steps, profile?.goalHistory ?: emptyMap())
+
             // After the backfill, so corrected past days count. League results
             // are locked in first so a just-finished week is part of the rating.
             viewModelScope.launch {
@@ -93,6 +118,35 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         } catch (exception: Exception) {
             errorMessage = "Couldn't load your steps. Pull down to try again."
         }
+    }
+
+    /**
+     * Loads the last 30 days once and derives both the 7-day chart and the
+     * streak from it. A failure here only hides those extras; the ring still works.
+     */
+    private suspend fun loadRecentDays(stepsToday: Long, goalHistory: Map<String, Int>) {
+        val history = safely { stepsRepository.getMyHistory(30) } ?: return
+        if (history.isEmpty()) return
+
+        // The phone's count for today is fresher than the server's copy.
+        val days = history.mapIndexed { index, entry ->
+            if (index == history.lastIndex) {
+                entry.copy(
+                    steps = maxOf(entry.steps, stepsToday),
+                    distanceKm = todayDistanceKm,
+                    calories = todayCalories
+                )
+            } else entry
+        }
+
+        weekEntries = days.takeLast(7)
+
+        // Today only breaks the streak once the day is over, so if today's goal
+        // isn't reached yet, count the streak up to yesterday.
+        val goalFor: (String) -> Int = { date -> GoalHistory.goalFor(date, goalHistory, dailyGoal) }
+        val today = days.last()
+        val streakDays = if (today.steps >= goalFor(today.date)) days else days.dropLast(1)
+        currentStreak = StreakCalculator.calculateStreaks(streakDays.map { it.date to it.steps }, goalFor).currentStreak
     }
 
     fun onCelebrationShown() {

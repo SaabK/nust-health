@@ -68,16 +68,22 @@ class WeeklyReportViewModel : ViewModel() {
     var isLoading by mutableStateOf(true)
         private set
 
+    /** True when nothing at all could be loaded (e.g. offline with nothing saved). */
+    var loadFailed by mutableStateOf(false)
+        private set
+
     init {
         load()
     }
 
     fun load() {
         isLoading = true
+        loadFailed = false
         viewModelScope.launch {
-            // If anything fails (e.g. offline with nothing saved), keep whatever
-            // already loaded and show the screen instead of crashing.
-            safely { loadReport() }
+            // safely returns null on any failure. If nothing loaded at all, say so
+            // instead of showing a report full of zeros; otherwise keep what loaded.
+            val succeeded = safely { loadReport() } != null
+            loadFailed = !succeeded && entries.isEmpty()
             isLoading = false
         }
     }
@@ -101,9 +107,12 @@ class WeeklyReportViewModel : ViewModel() {
         val profile = userRepository.getUserProfile()
         val dailyGoal = profile?.dailyGoal ?: 10000
         val goalHistory = profile?.goalHistory ?: emptyMap()
-        val streakResult = StreakCalculator.calculateStreaks(streakData) { date ->
-            GoalHistory.goalFor(date, goalHistory, dailyGoal)
-        }
+        val goalFor: (String) -> Int = { date -> GoalHistory.goalFor(date, goalHistory, dailyGoal) }
+        // Today only counts once its goal is reached (same rule as Home and Profile).
+        val streakDays = streakData.lastOrNull()?.let { today ->
+            if (today.second >= goalFor(today.first)) streakData else streakData.dropLast(1)
+        } ?: emptyList()
+        val streakResult = StreakCalculator.calculateStreaks(streakDays, goalFor)
         currentStreak = streakResult.currentStreak
         longestStreak = streakResult.longestStreak
 

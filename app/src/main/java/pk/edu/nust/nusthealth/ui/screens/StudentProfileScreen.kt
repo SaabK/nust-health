@@ -18,6 +18,11 @@ import pk.edu.nust.nusthealth.util.NumberFormatter
 import pk.edu.nust.nusthealth.viewmodel.StudentProfileViewModel
 import pk.edu.nust.nusthealth.ui.components.TagChip
 import pk.edu.nust.nusthealth.ui.components.rememberTags
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PersonOff
+import pk.edu.nust.nusthealth.ui.components.EmptyState
+import pk.edu.nust.nusthealth.ui.components.ErrorState
+import pk.edu.nust.nusthealth.ui.components.LoadingState
 
 private fun medal(rank: Int): String = when (rank) {
     1 -> "🥇"
@@ -31,31 +36,20 @@ fun StudentProfileScreen(
     viewModel: StudentProfileViewModel = viewModel()
 ) {
     when {
-        viewModel.isLoading -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
+        viewModel.isLoading -> LoadingState(Modifier.fillMaxSize())
 
-        viewModel.notFound -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    "This student hasn't set up a profile yet.",
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(24.dp)
-                )
-            }
-        }
+        viewModel.notFound -> EmptyState(
+            icon = Icons.Filled.PersonOff,
+            title = "No profile yet",
+            message = "This student hasn't set up their profile.",
+            modifier = Modifier.fillMaxSize()
+        )
 
-        viewModel.errorMessage != null -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(viewModel.errorMessage ?: "", color = MaterialTheme.colorScheme.error)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = viewModel::load) { Text("Try Again") }
-                }
-            }
-        }
+        viewModel.errorMessage != null -> ErrorState(
+            message = viewModel.errorMessage ?: "",
+            onRetry = { viewModel.load() },
+            modifier = Modifier.fillMaxSize()
+        )
 
         else -> viewModel.profile?.let { ProfileContent(viewModel, it) }
     }

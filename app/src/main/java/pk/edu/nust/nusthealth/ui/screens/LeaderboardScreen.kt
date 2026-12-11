@@ -1,10 +1,16 @@
 package pk.edu.nust.nusthealth.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,6 +35,12 @@ import pk.edu.nust.nusthealth.viewmodel.ALL_DEPARTMENTS
 import pk.edu.nust.nusthealth.viewmodel.LeaderboardPeriod
 import pk.edu.nust.nusthealth.viewmodel.LeaderboardViewModel
 import pk.edu.nust.nusthealth.viewmodel.NUST_DEPARTMENTS
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import pk.edu.nust.nusthealth.ui.components.EmptyState
+import pk.edu.nust.nusthealth.ui.components.ErrorState
+import pk.edu.nust.nusthealth.ui.components.LoadingState
+import kotlinx.coroutines.launch
 
 private fun rankLabel(rank: Int): String = when (rank) {
     1 -> "🥇"
@@ -57,6 +69,23 @@ fun LeaderboardScreen(
     val photos = rememberThumbnails(visibleUids)
     val ratings = rememberRatings(visibleUids)
     val tags = rememberTags(visibleUids)
+
+    // "Your rank" bar: shown at the bottom when your own row is scrolled off-screen.
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val myIndex = remember(viewModel.entries, viewModel.myUid) {
+        viewModel.entries.indexOfFirst { it.uid == viewModel.myUid }
+    }
+    // Items above the first leaderboard row: league card, last week's card (if any), "Current standings".
+    val headerCount = if (isLeague) {
+        2 + if (viewModel.lastWeek?.podium?.isNotEmpty() == true) 1 else 0
+    } else 0
+    val myListIndex = headerCount + myIndex
+    val showMyRankBar by remember(myIndex, myListIndex) {
+        derivedStateOf {
+            myIndex >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == myListIndex }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
 
@@ -111,25 +140,22 @@ fun LeaderboardScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 viewModel.isLoading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    LoadingState(Modifier.fillMaxSize())
                 }
 
                 viewModel.errorMessage != null -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(viewModel.errorMessage ?: "", color = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { viewModel.loadLeaderboard() }) {
-                            Text("Try Again")
-                        }
-                    }
+                    ErrorState(
+                        message = viewModel.errorMessage ?: "",
+                        onRetry = { viewModel.loadLeaderboard() },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 else -> {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        contentPadding = PaddingValues(bottom = 88.dp)
                     ) {
                         if (isLeague) {
                             item {
@@ -153,11 +179,12 @@ fun LeaderboardScreen(
 
                         if (viewModel.entries.isEmpty()) {
                             item {
-                                Text(
-                                    if (isLeague) "No steps recorded yet this week" else "No steps recorded yet",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(24.dp)
+                                EmptyState(
+                                    icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+                                    title = if (isLeague) "This week's league is wide open" else "No steps recorded yet",
+                                    message = if (isLeague) "Nobody has synced steps this week. Walk now and grab the top spot."
+                                    else "Try another time period or department, or be the first on the board.",
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         } else {
@@ -174,7 +201,67 @@ fun LeaderboardScreen(
                             }
                         }
                     }
+
+                    val me = viewModel.entries.getOrNull(myIndex)
+                    MyRankBar(
+                        visible = showMyRankBar && me != null,
+                        rank = myIndex + 1,
+                        steps = me?.steps ?: 0L,
+                        onClick = { scope.launch { listState.animateScrollToItem(myListIndex) } },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
                 }
+            }
+        }
+    }
+}
+
+/** Slides up from the bottom while your own row is off-screen. Tap it to scroll to your row. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MyRankBar(
+    visible: Boolean,
+    rank: Int,
+    steps: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = slideInVertically { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut()
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = rankLabel(rank),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.width(56.dp)
+                )
+                Text(
+                    text = "Your rank · tap to jump",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = NumberFormatter.formatWithCommas(steps),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

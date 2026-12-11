@@ -45,8 +45,6 @@ fun EditGoalScreen(
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Daily Goal", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(4.dp))
         Text(
             "Pick the step count you want to hit every day.",
             style = MaterialTheme.typography.bodyMedium,

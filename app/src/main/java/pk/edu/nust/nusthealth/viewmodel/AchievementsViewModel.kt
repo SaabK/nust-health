@@ -41,24 +41,33 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
     var isLoading by mutableStateOf(true)
         private set
 
+    /** True when nothing at all could be loaded (e.g. offline with nothing saved). */
+    var loadFailed by mutableStateOf(false)
+        private set
+
     init {
         load()
     }
 
     fun load() {
         isLoading = true
+        loadFailed = false
         viewModelScope.launch {
             // Each piece loads on its own, so offline gaps don't crash the screen.
-            lifetimeSteps = safely { stepsRepository.getMyLifetimeSteps() } ?: 0L
+            val lifetime = safely { stepsRepository.getMyLifetimeSteps() }
+            lifetimeSteps = lifetime ?: 0L
 
             val heightCm = safely { userRepository.getUserProfile() }?.heightCm ?: 170
             funStatistics = generateFunStatistics(
                 DistanceCalculator.calculateDistanceKm(lifetimeSteps, heightCm)
             )
 
-            placements = safely { leagueRepository.getMyPlacements() } ?: emptyList()
+            val loadedPlacements = safely { leagueRepository.getMyPlacements() }
+            placements = loadedPlacements ?: emptyList()
             progress = AchievementCalculator.evaluate(placements)
 
+            // Nothing at all came back: almost certainly offline with nothing saved.
+            loadFailed = lifetime == null && loadedPlacements == null
             isLoading = false
         }
     }

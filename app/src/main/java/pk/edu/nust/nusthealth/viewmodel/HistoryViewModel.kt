@@ -47,7 +47,7 @@ class HistoryViewModel : ViewModel() {
             try {
                 entries = stepsRepository.getMyHistory(selectedRange.days)
             } catch (exception: Exception) {
-                errorMessage = "Couldn't load your history. Pull down to try again."
+                errorMessage = "Couldn't load your history. Check your connection and try again."
             } finally {
                 isLoading = false
             }

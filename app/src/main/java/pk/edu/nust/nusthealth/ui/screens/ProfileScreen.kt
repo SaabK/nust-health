@@ -1,119 +1,63 @@
 package pk.edu.nust.nusthealth.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.firebase.auth.FirebaseAuth
-import pk.edu.nust.nusthealth.data.remote.ProfileRepository
-import pk.edu.nust.nusthealth.data.remote.StepsRepository
-import pk.edu.nust.nusthealth.data.remote.UserRepository
-import pk.edu.nust.nusthealth.model.HistoryEntry
 import pk.edu.nust.nusthealth.ui.components.Avatar
-import pk.edu.nust.nusthealth.ui.components.CompactHeatmap
-import pk.edu.nust.nusthealth.util.GoalHistory
-import pk.edu.nust.nusthealth.util.LevelCalculator
-import pk.edu.nust.nusthealth.util.NumberFormatter
-import pk.edu.nust.nusthealth.util.StreakCalculator
-import pk.edu.nust.nusthealth.util.safely
 import pk.edu.nust.nusthealth.ui.components.BackgroundSyncCard
+import pk.edu.nust.nusthealth.ui.components.CompactHeatmap
+import pk.edu.nust.nusthealth.ui.components.MotivationToggleCard
 import pk.edu.nust.nusthealth.ui.components.TagChip
 import pk.edu.nust.nusthealth.ui.components.rememberTags
-import pk.edu.nust.nusthealth.ui.components.MotivationToggleCard
+import pk.edu.nust.nusthealth.util.LevelCalculator
+import pk.edu.nust.nusthealth.util.NumberFormatter
+import pk.edu.nust.nusthealth.viewmodel.ProfileViewModel
 
 @Composable
 fun ProfileScreen(
     onSignedOut: () -> Unit,
     onViewAchievements: () -> Unit,
     onViewWeeklyReport: () -> Unit,
+    onViewFriends: () -> Unit,
     onEditProfile: () -> Unit,
-    onEditGoal: () -> Unit
+    onEditGoal: () -> Unit,
+    viewModel: ProfileViewModel = viewModel()
 ) {
-    val context = LocalContext.current
-    val auth = FirebaseAuth.getInstance()
-    val userRepository = remember { UserRepository() }
-    val stepsRepository = remember { StepsRepository() }
-    val profileRepository = remember { ProfileRepository(context.applicationContext) }
-    val myTags = rememberTags(listOfNotNull(auth.currentUser?.uid))
-    val myTag = myTags[auth.currentUser?.uid ?: ""]
+    val auth = remember { FirebaseAuth.getInstance() }
+    val myUid = auth.currentUser?.uid
+    val myTag = rememberTags(listOfNotNull(myUid))[myUid ?: ""]
+    var showSignOutDialog by remember { mutableStateOf(false) }
 
-    var displayName by remember { mutableStateOf("") }
-    var department by remember { mutableStateOf("") }
-    var bio by remember { mutableStateOf("") }
-    var photoBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var rating by remember { mutableStateOf<Double?>(null) }
-    var ratingTitle by remember { mutableStateOf("Unrated") }
-    var dailyGoal by remember { mutableStateOf(10000) }
-    var friendCount by remember { mutableStateOf(0) }
-    var lifetimeSteps by remember { mutableStateOf(0L) }
-    var weeklySteps by remember { mutableStateOf(0L) }
-    var monthlySteps by remember { mutableStateOf(0L) }
-    var todayRank by remember { mutableStateOf<Int?>(null) }
-    var currentStreak by remember { mutableStateOf(0) }
-    var heatmapEntries by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var loadFailed by remember { mutableStateOf(false) }
-    var reloadKey by remember { mutableStateOf(0) }
+    // Every time the tab opens: shows saved data right away (if any) and refreshes
+    // quietly, so edits from Edit Profile / Daily Goal show up when you come back.
+    LaunchedEffect(Unit) { viewModel.refresh() }
 
-    LaunchedEffect(reloadKey) {
-        isLoading = true
-        loadFailed = false
-
-        // Each piece loads on its own: a failure leaves that piece at its
-        // default instead of crashing the screen.
-        val privateProfile = safely { userRepository.getUserProfile() }
-        val publicProfile = safely { profileRepository.getMyPublicProfile() }
-
-        if (privateProfile == null && publicProfile == null) {
-            loadFailed = true
-            isLoading = false
-            return@LaunchedEffect
-        }
-
-        displayName = publicProfile?.displayName ?: privateProfile?.displayName ?: ""
-        department = publicProfile?.department ?: privateProfile?.department ?: ""
-        bio = publicProfile?.bio ?: ""
-        photoBytes = publicProfile?.photo
-        rating = publicProfile?.rating
-        ratingTitle = publicProfile?.ratingTitle ?: "Unrated"
-        dailyGoal = privateProfile?.dailyGoal ?: 10000
-        friendCount = privateProfile?.friendCount ?: 0
-        val goalHistory = privateProfile?.goalHistory ?: emptyMap()
-
-        lifetimeSteps = safely { stepsRepository.getMyLifetimeSteps() } ?: 0L
-        todayRank = safely { stepsRepository.getMyTodayRank() }
-
-        // Each day is judged by the goal the student had on that day.
-        val streakData = safely { stepsRepository.getMyStepsForStreak() } ?: emptyList()
-        val streakResult = StreakCalculator.calculateStreaks(streakData) { date ->
-            GoalHistory.goalFor(date, goalHistory, dailyGoal)
-        }
-        currentStreak = streakResult.currentStreak
-
-        heatmapEntries = safely { stepsRepository.getMyHistoryExtended(60) } ?: emptyList()
-
-        val monday = pk.edu.nust.nusthealth.util.LeagueWeek.mondayOf(java.time.LocalDate.now()).toString()
-        val firstOfMonth = java.time.LocalDate.now().withDayOfMonth(1).toString()
-        weeklySteps = heatmapEntries.filter { it.date >= monday }.sumOf { it.steps }
-        monthlySteps = heatmapEntries.filter { it.date >= firstOfMonth }.sumOf { it.steps }
-
-        isLoading = false
-    }
-
-    if (isLoading) {
+    if (viewModel.isLoading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
         return
     }
 
-    if (loadFailed) {
+    if (viewModel.loadFailed) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -122,113 +66,175 @@ fun ProfileScreen(
                     modifier = Modifier.padding(horizontal = 32.dp)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(onClick = { reloadKey++ }) { Text("Try Again") }
+                Button(onClick = viewModel::retry) { Text("Try Again") }
             }
         }
         return
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp)
+    // A plain scrolling Column, not a LazyColumn: this screen has only ~10 blocks,
+    // and a lazy list would throw them away and rebuild them (re-decoding the photo,
+    // re-checking Health Connect) every time they scroll back into view.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Avatar(photoBytes = photoBytes, name = displayName, size = 96.dp)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (myTag != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    TagChip(myTag)
-                }
+        // ---- Who you are ----
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Avatar(photoBytes = viewModel.photoBytes, name = viewModel.displayName, size = 96.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(viewModel.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (myTag != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                TagChip(myTag)
+            }
+            if (viewModel.department.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    department,
+                    viewModel.department,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (bio.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        bio,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(onClick = onEditProfile) {
-                    Text("Edit Profile")
+            }
+            if (viewModel.bio.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(viewModel.bio, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(onClick = onEditProfile) { Text("Edit Profile") }
+        }
+
+        // ---- How you're doing ----
+        RatingCard(rating = viewModel.rating, title = viewModel.ratingTitle)
+
+        StatsCard(
+            level = viewModel.lifetimeSteps?.let { LevelCalculator.currentLevel(it) },
+            currentStreak = viewModel.currentStreak,
+            todayRank = viewModel.todayRank,
+            weeklySteps = viewModel.weeklySteps,
+            monthlySteps = viewModel.monthlySteps,
+            lifetimeSteps = viewModel.lifetimeSteps
+        )
+
+        if (viewModel.heatmapEntries.isNotEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.padding(16.dp)) {
+                    CompactHeatmap(entries = viewModel.heatmapEntries, dailyGoal = viewModel.dailyGoal)
                 }
             }
         }
 
-        item { RatingCard(rating = rating, title = ratingTitle) }
-
-        item {
-            StatsGrid(
-                lifetimeSteps = lifetimeSteps,
-                level = LevelCalculator.currentLevel(lifetimeSteps),
-                dailyGoal = dailyGoal,
-                weeklySteps = weeklySteps,
-                monthlySteps = monthlySteps,
-                todayRank = todayRank,
-                currentStreak = currentStreak,
-                friendCount = friendCount
+        // ---- Places to go ----
+        SectionHeader("Activity")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            NavRow(Icons.Filled.EmojiEvents, "Achievements", "Levels, badges and trophies", onViewAchievements)
+            HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+            NavRow(Icons.Filled.Assessment, "Weekly Report", "How this week went", onViewWeeklyReport)
+            HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+            NavRow(
+                Icons.Filled.People,
+                "Friends",
+                if (viewModel.friendCount == 1) "1 friend" else "${viewModel.friendCount} friends",
+                onViewFriends
             )
         }
 
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.padding(16.dp)) {
-                    CompactHeatmap(entries = heatmapEntries, dailyGoal = dailyGoal)
-                }
-            }
+        // ---- Settings ----
+        SectionHeader("Settings")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            NavRow(
+                Icons.Filled.Flag,
+                "Daily goal",
+                "${NumberFormatter.formatWithCommas(viewModel.dailyGoal.toLong())} steps",
+                onEditGoal
+            )
         }
+        BackgroundSyncCard()
+        MotivationToggleCard()
 
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            BackgroundSyncCard()
+        TextButton(
+            onClick = { showSignOutDialog = true },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Sign Out")
         }
+    }
 
-        item {
-            Spacer(modifier = Modifier.height(12.dp))
-            MotivationToggleCard()
+    if (showSignOutDialog) {
+        AlertDialog(
+            onDismissRequest = { showSignOutDialog = false },
+            icon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+            title = { Text("Sign out?") },
+            text = { Text("Your steps stay saved. Sign back in any time with the same Google account to pick up where you left off.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignOutDialog = false
+                        auth.signOut()
+                        onSignedOut()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Sign Out") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+    )
+}
+
+/** A full-width tappable row: icon, title, subtitle, and a ">" on the right. */
+@Composable
+private fun NavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onViewAchievements, modifier = Modifier.fillMaxWidth()) {
-                Text("View Achievements")
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(onClick = onViewWeeklyReport, modifier = Modifier.fillMaxWidth()) {
-                Text("Weekly Report")
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(onClick = onEditGoal, modifier = Modifier.fillMaxWidth()) {
-                Text("Change Daily Goal")
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = {
-                    auth.signOut()
-                    onSignedOut()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Sign Out")
-            }
-        }
-
-
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
 private fun RatingCard(rating: Double?, title: String) {
-    Card(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Walker Rating", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
@@ -261,13 +267,16 @@ private fun RatingCard(rating: Double?, title: String) {
                         title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = if (rating >= 8.0) MaterialTheme.colorScheme.tertiary
+                        else MaterialTheme.colorScheme.primary
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 LinearProgressIndicator(
                     progress = { (rating / 10.0).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp)
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    color = if (rating >= 8.0) MaterialTheme.colorScheme.tertiary
+                    else MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -282,53 +291,48 @@ private fun RatingCard(rating: Double?, title: String) {
     }
 }
 
+/** Six numbers in one card, two rows of three. "–" means that number is still loading. */
 @Composable
-private fun StatsGrid(
-    lifetimeSteps: Long,
-    level: Int,
-    dailyGoal: Int,
-    weeklySteps: Long,
-    monthlySteps: Long,
+private fun StatsCard(
+    level: Int?,
+    currentStreak: Int?,
     todayRank: Int?,
-    currentStreak: Int,
-    friendCount: Int
+    weeklySteps: Long?,
+    monthlySteps: Long?,
+    lifetimeSteps: Long?
 ) {
-    val stats = listOf(
-        "Level" to "$level",
-        "Lifetime Steps" to NumberFormatter.formatWithCommas(lifetimeSteps),
-        "Today's Rank" to (todayRank?.let { "#$it" } ?: "Not ranked yet"),
-        "Daily Goal" to NumberFormatter.formatWithCommas(dailyGoal.toLong()),
-        "This Week" to NumberFormatter.formatWithCommas(weeklySteps),
-        "This Month" to NumberFormatter.formatWithCommas(monthlySteps),
-        "Current Streak" to "$currentStreak days",
-        "Friends" to "$friendCount"
-    )
+    fun steps(value: Long?) = value?.let { NumberFormatter.formatWithCommas(it) } ?: "–"
 
-    Column {
-        stats.chunked(2).forEach { rowStats ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                rowStats.forEach { (label, value) ->
-                    Card(modifier = Modifier.weight(1f)) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                value,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-                if (rowStats.size == 1) Spacer(modifier = Modifier.weight(1f))
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(vertical = 16.dp)) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                StatCell("Level", level?.toString() ?: "–", Modifier.weight(1f))
+                StatCell(
+                    "Streak",
+                    currentStreak?.let { if (it == 1) "1 day" else "$it days" } ?: "–",
+                    Modifier.weight(1f)
+                )
+                StatCell("Today's rank", todayRank?.let { "#$it" } ?: "–", Modifier.weight(1f))
+            }
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                StatCell("This week", steps(weeklySteps), Modifier.weight(1f))
+                StatCell("This month", steps(monthlySteps), Modifier.weight(1f))
+                StatCell("Lifetime", steps(lifetimeSteps), Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
